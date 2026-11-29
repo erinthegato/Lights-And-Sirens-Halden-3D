@@ -35,7 +35,7 @@ target_link_libraries(${PROJECT_NAME}
   SceShaccCg_stub SceKernelDmacMgr_stub SceGxm_stub SceDisplay_stub SceCtrl_stub SceTouch_stub
   SceAudio_stub ScePower_stub SceAppMgr_stub SceAppUtil_stub SceCommonDialog_stub SceSysmodule_stub
   SceIme_stub SceMotion_stub SceLibKernel_stub SceKernelThreadMgr_stub SceIofilemgr_stub SceSysmem_stub
-  pthread m c)
+  stdc++ pthread m c)   # vitaGL is partly C++
 
 vita_create_self(eboot.bin ${PROJECT_NAME} UNSAFE)
 

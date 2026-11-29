@@ -419,7 +419,7 @@ static void mdt_draw(void) {
     snprintf(t, sizeof t, "Standing %d", G.reputation); cv_text(84, y, 1, G.reputation < 0 ? MDT_RED : MDT_GRN, t); y += 16;
     cv_text(84, y, 1, MDT_DIM, "RADIO LOG"); y += 11;
     for (i = 0; i < 4 && y < 262; i++) {
-      char l[2][40]; int k, m = wrap(G.radio[i], 28, l, 2);
+      char l[3][40]; int k, m = wrap(G.radio[i], 28, l, i ? 2 : 3);
       for (k = 0; k < m && y < 262; k++) { cv_text(84, y, 1, i ? MDT_DIM : MDT_FG, l[k]); y += 10; }
     }
     draw_map(282, 30, 192, 236, G.pc.p.x, G.pc.p.z, 0.45f, 1);

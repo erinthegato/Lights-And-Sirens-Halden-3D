@@ -201,7 +201,7 @@ typedef struct {
   Notebook nb; Callout co;
   Gesture gest; int last_gesture; float gesture_t;
   int mdt_open, mdt_page, mdt_sel, mdt_scroll; uint16_t book_sel; int book_cursor;
-  char radio[4][40]; float radio_t;
+  char radio[4][80]; float radio_t;
   int card_person; float card_t;
   int arrests, fines, convictions, complaints, reputation;
   int check_person; float check_t;        /* name check over the radio, answer comes after a moment */

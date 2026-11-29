@@ -68,6 +68,7 @@ void game_frame(const Input *in, float dt) {
   if (G.mode == MODE_PAUSE) { audio_set_engine(0, 0); audio_set_breath(0); return; }
   G.time += dt;
   quality_update(dt);
+  env_update(dt);
 
   G.last_gesture = gesture_update(&G.gest, in->back_n, in->back_x, in->back_y, dt);
   if (G.mdt_open) {
@@ -125,8 +126,10 @@ static void draw_patrol_car(M4 view) {
 
 void game_render(void) {
   Player *pl = &G.pl;
+  float sky[3];
+  env_sky(sky);
   glViewport(0, 0, SCREEN_W, SCREEN_H);
-  glClearColor(((SKY_RGB >> 16) & 255) / 255.0f, ((SKY_RGB >> 8) & 255) / 255.0f, (SKY_RGB & 255) / 255.0f, 1);
+  glClearColor(sky[0], sky[1], sky[2], 1);
   glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
   if (G.mode == MODE_LOADING) { ui_draw_overlay(); return; }
 
@@ -155,7 +158,8 @@ void game_render(void) {
   }
   if (G.cam_shake > 0) { yaw += (rand() % 100 - 50) * 0.0004f * G.cam_shake; pitch += (rand() % 100 - 50) * 0.0004f * G.cam_shake; }
   float aspect = (float)SCREEN_W / SCREEN_H;
-  G.proj = m4_persp(vfov, aspect, nearz, G.fog_end + 60);
+  float fog_end = G.fog_end * env_fog_mult();
+  G.proj = m4_persp(vfov, aspect, nearz, fog_end + 60);
   G.view = m4_mul(m4_rotx(-pitch), m4_mul(m4_roty(-yaw), m4_trans(-eye.x, -eye.y, -eye.z)));
   G.eye = eye; G.cam_yaw = yaw; G.hfov = 2 * atanf(tanf(vfov * 0.5f) * aspect);
 
@@ -167,21 +171,32 @@ void game_render(void) {
   glFrontFace(GL_CCW);
   glEnableClientState(GL_VERTEX_ARRAY);
   glEnableClientState(GL_COLOR_ARRAY);
-  float fogc[4] = {((SKY_RGB >> 16) & 255) / 255.0f, ((SKY_RGB >> 8) & 255) / 255.0f, (SKY_RGB & 255) / 255.0f, 1};
+  float fogc[4] = {sky[0], sky[1], sky[2], 1};
   glEnable(GL_FOG);
   glFogi(GL_FOG_MODE, GL_LINEAR);
-  glFogf(GL_FOG_START, FOG_START);
-  glFogf(GL_FOG_END, G.fog_end);
+  glFogf(GL_FOG_START, FOG_START * env_fog_mult());
+  glFogf(GL_FOG_END, fog_end);
   glFogfv(GL_FOG_COLOR, fogc);
 
+  /* world first (depth 0.01..1), things in hand in front of everything (depth 0..0.01) */
+  glDepthRange(0.01, 1.0);
   world_draw(G.view, eye, yaw, G.hfov);
   actors_draw(G.view);
   draw_patrol_car(G.view);
+  ui_pass = 0;
   if (pl->in_car) ui_draw_world_screens(G.view);
-
-  glClear(GL_DEPTH_BUFFER_BIT);   /* things in hand never go through walls */
+  glDepthRange(0.0, 0.01);
+  ui_draw_viewmodel();
+  glDepthRange(0.01, 1.0);
+  env_draw_darken();                 /* night: darken everything drawn so far */
+  env_draw_lights(G.view);           /* then add lamps, headlights and blue lights */
+  env_draw_precip(G.view);
+  ui_pass = 1;                       /* screens are lit from inside: drawn after the darkening */
+  if (pl->in_car) ui_draw_world_screens(G.view);
+  glDepthRange(0.0, 0.01);
   glMatrixMode(GL_PROJECTION); glLoadMatrixf(G.proj.m);
   ui_draw_viewmodel();
+  glDepthRange(0.0, 1.0);
   glDisable(GL_FOG);
   ui_draw_overlay();
 }

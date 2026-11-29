@@ -33,6 +33,8 @@ int world_kind(int cx, int cz) {
   if (cz >= WATER_Z) return K_WATER;
   if (cx == 0 && cz == 0) return K_POLICE;
   if (cx == 2 && cz == -2) return K_CHURCH;
+  if (cx == RIVER_CX && cz >= -14) return K_RIVER;
+  if (cx >= 4 && cx <= 5 && cz >= -3 && cz <= -2) return K_FORTRESS;
   uint32_t h = hash2(cx, cz);
   if (!world_town(cx, cz)) return (h % 4 == 0) ? K_FIELD : K_FOREST;
   int d = abs(cx) + abs(cz), r = (h >> 8) % 10;
@@ -41,12 +43,14 @@ int world_kind(int cx, int cz) {
 }
 int world_ns(int cx, int cz) {
   if (cz >= WATER_Z) return 0;
+  if (cx == 5 && (cz == -3 || cz == -2)) return 0;      /* the fortress hill */
   if (world_town(cx, cz)) return 1;
   return mod3(cx) == 0;
 }
 int world_ew(int cx, int cz) {
   if (cz > WATER_Z) return 0;
   if (cz == WATER_Z) return cx >= -6 && cx <= 6;      /* the harbour front */
+  if (cz == -2 && (cx == 4 || cx == 5)) return 0;      /* the fortress hill */
   if (world_town(cx, cz)) return 1;
   return mod3(cz) == 0;
 }
@@ -337,6 +341,33 @@ static void gen_nature(Slot *s, MeshB *b, int cx, int cz, float x0, float z0, in
   }
 }
 
+static void gen_river(Slot *s, MeshB *b, int cx, int cz, float x0, float z0, Rng *r) {
+  int ew = world_ew(cx, cz), k;
+  float wz0 = ew ? z0 + 12 : z0, rx0 = x0 + 16, rx1 = x0 + 60;
+  mb_ground(b, x0, z0, rx0, z0 + 64, 0, GRASS);                 /* banks */
+  mb_ground(b, rx1, z0, x0 + 64, z0 + 64, 0, GRASS);
+  if (ew) mb_ground(b, rx0, z0, rx1, z0 + 12, 0, GRASS);
+  mb_ground(b, rx0, wz0, rx1, z0 + 64, -1.7f, 0x3F6A7E);        /* the Tista */
+  mb_panel(b, 2, rx0, wz0, z0 + 64, -1.7f, 0, 0x77746C);       /* stone embankments */
+  mb_panel(b, 3, rx1, wz0, z0 + 64, -1.7f, 0, 0x77746C);
+  mb_box(b, rx0 - 0.6f, 0, wz0, rx0, 0.9f, z0 + 64, 0x5E5B55);  /* low walls on the banks */
+  mb_box(b, rx1, 0, wz0, rx1 + 0.6f, 0.9f, z0 + 64, 0x5E5B55);
+  add_box(s, rx0 - 0.6f, wz0, rx1 + 0.6f, z0 + 64, 100);
+  if (ew) {   /* bridge: the road is the deck; add railings and the arch face over the water */
+    mb_box(b, rx0, 0, z0 + 0.1f, rx1, 1.05f, z0 + 0.4f, 0x9A9A96);
+    mb_box(b, rx0, 0, z0 + 11.6f, rx1, 1.05f, z0 + 11.9f, 0x9A9A96);
+    mb_panel(b, 0, z0 + 12, rx0, rx1, -1.7f, 0.02f, 0x8A877F);
+    mb_panel(b, 1, z0 + 0.0f, rx0, rx1, -1.7f, 0.02f, 0x8A877F);
+    mb_panel(DET, 0, z0 + 12.02f, x0 + 30, x0 + 46, -1.7f, -0.6f, 0x2E3B40);   /* arch shadow */
+    add_box(s, rx0, z0 + 0.1f, rx1, z0 + 0.4f, 1.05f);
+    add_box(s, rx0, z0 + 11.6f, rx1, z0 + 11.9f, 1.05f);
+  }
+  for (k = 0; k < 3; k++) {   /* trees on the east bank */
+    float z = z0 + 18 + k * 16 + rr(r, -3, 3);
+    tree_round(b, s, x0 + 62, z, rr(r, 0.8f, 1.1f), rf(r) < 0.5f);
+  }
+}
+
 static void street_sign(MeshB *pole, float x, float z, const char *ns_name, const char *ew_name) {
   MeshB *b = DET;
   mb_box(pole, x - 0.05f, 0, z - 0.05f, x + 0.05f, 3.4f, z + 0.05f, 0x9A9A9A);
@@ -353,6 +384,13 @@ static void street_sign(MeshB *pole, float x, float z, const char *ns_name, cons
     mb_text(b, 0, z + 0.03f, x, 3.29f, px, ew_name, 0xFFFFFF);
     mb_text(b, 1, z - 0.03f, x, 3.29f, px, ew_name, 0xFFFFFF);
   }
+}
+
+static void lamp_post(MeshB *b, Slot *s, float x, float z, float hx, float hz) {
+  mb_box(b, x - 0.07f, 0, z - 0.07f, x + 0.07f, 4.2f, z + 0.07f, 0x55585C);
+  mb_box(b, fminf(x, hx) - 0.05f, 4.1f, fminf(z, hz) - 0.05f, fmaxf(x, hx) + 0.05f, 4.2f, fmaxf(z, hz) + 0.05f, 0x55585C);
+  mb_box(DET, hx - 0.25f, 3.95f, hz - 0.25f, hx + 0.25f, 4.1f, hz + 0.25f, 0xF3EBCF);
+  add_box(s, x - 0.1f, z - 0.1f, x + 0.1f, z + 0.1f, 4.2f);
 }
 
 static void gen_chunk(Slot *s) {
@@ -380,6 +418,8 @@ static void gen_chunk(Slot *s) {
     } else {
       mb_ground(b, x0, z0, x0 + 64, z0 + 64, -0.8f, 0x3C6E8F);
     }
+  } else if (k == K_RIVER) {
+    gen_river(s, b, cx, cz, x0, z0, &r);
   } else {
     uint32_t g = GRASS;
     if (k == K_PARK) g = 0x5F9445;
@@ -401,6 +441,10 @@ static void gen_chunk(Slot *s) {
   if (town) {
     if (ns) { mb_box(b, x0, 0, z0 + 12, x0 + 2, 0.15f, z0 + 64, CURB); mb_box(b, x0 + 10, 0, z0 + 12, x0 + 12, 0.15f, z0 + 64, CURB); }
     if (ew) { mb_box(b, x0 + 12, 0, z0, x0 + 64, 0.15f, z0 + 2, CURB); mb_box(b, x0 + 12, 0, z0 + 10, x0 + 64, 0.15f, z0 + 12, CURB); }
+    if (world_town(cx, cz)) {   /* street lamps (their light is added at night in env.c) */
+      if (ns) lamp_post(b, s, x0 + 11.3f, z0 + 30, x0 + 9.9f, z0 + 30);
+      if (ew) lamp_post(b, s, x0 + 30, z0 + 11.3f, x0 + 30, z0 + 9.9f);
+    }
     if (sq) {
       mb_box(b, x0, 0, z0, x0 + 2, 0.15f, z0 + 2, CURB); mb_box(b, x0 + 10, 0, z0, x0 + 12, 0.15f, z0 + 2, CURB);
       mb_box(b, x0, 0, z0 + 10, x0 + 2, 0.15f, z0 + 12, CURB); mb_box(b, x0 + 10, 0, z0 + 10, x0 + 12, 0.15f, z0 + 12, CURB);
@@ -538,6 +582,7 @@ void world_draw(M4 view, V3 eye, float yaw, float hfov) {
   int i;
   glMatrixMode(GL_MODELVIEW);
   glLoadMatrixf(view.m);
+  if (dist2d(FORT_X, FORT_Z, eye.x, eye.z) < G.fog_end + FORT_R + 40) model_draw(&M_FORTRESS);   /* always loaded: it's a landmark */
   for (i = 0; i < NSLOT; i++) {
     Slot *s = &slots[i];
     if (s->state != SL_LIVE) continue;
@@ -558,6 +603,10 @@ int world_collide(float *x, float *z, float r, float feet) {
   int hits = 0, dx, dz, i, pcx = cfloor(*x), pcz = cfloor(*z);
   float edge = WATER_Z * CHUNK + 13.6f - r;
   if (*z > edge) { *z = edge; hits++; }
+  {   /* Fredriksten's hill */
+    float dx = *x - FORT_X, dz = *z - FORT_Z, d = sqrtf(dx * dx + dz * dz), rr = FORT_R + r;
+    if (d < rr && d > 1e-4f) { *x = FORT_X + dx / d * rr; *z = FORT_Z + dz / d * rr; hits++; }
+  }
   for (dz = -1; dz <= 1; dz++) for (dx = -1; dx <= 1; dx++) {
     Slot *s = find(pcx + dx, pcz + dz);
     if (!s || s->state != SL_LIVE) continue;

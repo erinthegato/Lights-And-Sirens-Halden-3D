@@ -17,7 +17,13 @@
 #define SKY_RGB 0xA9C4D8
 #define WATER_Z 4             /* chunk rows from here south are the fjord (Iddefjorden) */
 
-enum { K_WATER, K_FOREST, K_FIELD, K_HOUSES, K_FLATS, K_SHOPS, K_PARK, K_POLICE, K_CHURCH };
+enum { K_WATER, K_FOREST, K_FIELD, K_HOUSES, K_FLATS, K_SHOPS, K_PARK, K_POLICE, K_CHURCH, K_RIVER, K_FORTRESS };
+/* Halden landmarks: the Tista river runs south through one column of chunks into the fjord,
+   crossed by a bridge on every east-west road; Fredriksten fortress sits on its hill east of the centre */
+#define RIVER_CX (-2)
+#define FORT_X 320.0f
+#define FORT_Z (-128.0f)
+#define FORT_R 54.0f
 static inline int cfloor(float v) { return (int)floorf(v / CHUNK); }
 static inline float icx(int ix) { return ix * CHUNK + 6.0f; }     /* intersection centre x */
 static inline float icz(int iz) { return iz * CHUNK + 6.0f; }
@@ -78,7 +84,7 @@ M4 panel_matrix(M4 base, float w, float h, float cw, float ch);
 #define PED_VARIANTS 8
 #define CAR_COLORS 7
 extern Model M_PED[PED_VARIANTS], M_CAR[CAR_COLORS], M_POLICE, M_POD_ON, M_POD_OFF;
-extern Model M_COCKPIT, M_WHEEL, M_LAPTOP, M_RADAR, M_RADIO, M_PHONE, M_NOTEBOOK, M_IDCARD, M_MARKER, M_HANDS;
+extern Model M_FORTRESS, M_COCKPIT, M_WHEEL, M_LAPTOP, M_RADAR, M_RADIO, M_PHONE, M_NOTEBOOK, M_IDCARD, M_MARKER, M_HANDS;
 void models_init(void);
 
 /* ---------------- people, vehicles, reports and court (records.c) ---------------- */
@@ -173,6 +179,21 @@ void audio_set_engine(float speed, int on);
 void audio_set_breath(float amount);
 void audio_chirp(void);
 void audio_horn(int on);
+void audio_set_rain(float amount);
+
+/* ---------------- time of day and weather (env.c) ---------------- */
+float env_hours(void);
+float env_ambient(void);
+float env_fog_mult(void);
+int env_weather(void);
+const char *env_weather_name(void);
+void env_update(float dt);
+void env_set(int weather, float hours);
+void env_sky(float *rgb);
+void env_draw_darken(void);
+void env_draw_lights(M4 view);
+void env_draw_precip(M4 view);
+extern int ui_pass;   /* 0 = draw the models of screens/items, 1 = draw what is on the screens */
 
 /* ---------------- game state ---------------- */
 enum { MODE_LOADING, MODE_PLAY, MODE_PAUSE };

@@ -4,7 +4,7 @@
 #include "glinc.h"
 
 Model M_PED[PED_VARIANTS], M_CAR[CAR_COLORS], M_POLICE, M_POD_ON, M_POD_OFF;
-Model M_COCKPIT, M_WHEEL, M_LAPTOP, M_RADAR, M_RADIO, M_PHONE, M_NOTEBOOK, M_IDCARD, M_MARKER, M_HANDS;
+Model M_FORTRESS, M_COCKPIT, M_WHEEL, M_LAPTOP, M_RADAR, M_RADIO, M_PHONE, M_NOTEBOOK, M_IDCARD, M_MARKER, M_HANDS;
 
 static Model done(MeshB *b) { Model m = model_upload(b); mb_free(b); return m; }
 
@@ -66,6 +66,72 @@ static void car(MeshB *b, uint32_t col, int police) {
     mb_text(b, 1, -2.33f, 0, 0.905f, 0.009f, "POLITI", 0x151515);
     mb_box(b, -0.62f, 1.45f, -0.12f, 0.62f, 1.52f, 0.16f, 0x1A1A1A);   /* light bar base */
     mb_box(b, -0.86f, 0.4f, -2.42f, 0.86f, 0.62f, -2.3f, 0x1A1A1A);    /* push bumper */
+  }
+}
+
+/* a wall segment between two points on the ground (any angle) */
+static void wall_seg(MeshB *b, V3 a, V3 c, float y0, float h, float t, uint32_t col) {
+  V3 d = vnorm(vsub(c, a)), n = v3(d.z, 0, -d.x);   /* outward is to the right of a -> c */
+  V3 ao = vadd(a, vmul(n, t)), co = vadd(c, vmul(n, t));
+  V3 A0 = v3(ao.x, y0, ao.z), C0 = v3(co.x, y0, co.z), A1 = v3(ao.x, y0 + h, ao.z), C1 = v3(co.x, y0 + h, co.z);
+  V3 a0 = v3(a.x, y0, a.z), c0 = v3(c.x, y0, c.z), a1 = v3(a.x, y0 + h, a.z), c1 = v3(c.x, y0 + h, c.z);
+  mb_quad(b, A0, C0, C1, A1, col);   /* outer face */
+  mb_quad(b, c0, a0, a1, c1, col);   /* inner face */
+  mb_quad(b, a1, A1, C1, c1, col);   /* top */
+}
+
+/* Fredriksten fortress on its hill: rocky slopes, star-shaped bastion walls, the commandant's
+   house, the long magazine, barracks and a flag. Built once in world coordinates and always drawn. */
+static void fortress(MeshB *b) {
+  const float cx = FORT_X, cz = FORT_Z, r0 = FORT_R, r1 = 40, h = 17;
+  int i, n = 10;
+  V3 ring0[10], ring1[10];
+  for (i = 0; i < n; i++) {
+    float a = i * 2 * PI / n + 0.2f, wob = (i & 1) ? 1.0f : 0.92f;
+    ring0[i] = v3(cx + cosf(a) * r0 * wob, 0, cz + sinf(a) * r0 * wob);
+    ring1[i] = v3(cx + cosf(a) * r1, h, cz + sinf(a) * r1);
+  }
+  for (i = 0; i < n; i++) {   /* slopes: rock below, grass above */
+    int j = (i + 1) % n;
+    V3 m0 = vmul(vadd(ring0[i], ring1[i]), 0.5f), m1 = vmul(vadd(ring0[j], ring1[j]), 0.5f);
+    mb_quad(b, ring0[j], ring0[i], m0, m1, (i & 1) ? 0x6F7066 : 0x7A7A70);
+    mb_quad(b, m1, m0, ring1[i], ring1[j], 0x5F8A48);
+    mb_tri(b, v3(cx, h, cz), ring1[j], ring1[i], 0x6E9A4E);
+  }
+  /* bastion walls: a ten-pointed star around the top */
+  V3 star[20];
+  for (i = 0; i < 20; i++) {
+    float a = i * 2 * PI / 20 + 0.2f, rr = (i & 1) ? 33 : 39.5f;
+    star[i] = v3(cx + cosf(a) * rr, 0, cz + sinf(a) * rr);
+  }
+  for (i = 0; i < 20; i++) wall_seg(b, star[(i + 1) % 20], star[i], h - 0.5f, 5.5f, 1.4f, 0x9A958A);
+  /* buildings inside the walls */
+  float y = h;
+  mb_box(b, cx - 12, y, cz - 6, cx + 8, y + 8, cz + 4, 0xE9DFC4);              /* commandant's house */
+  mb_gable(b, cx - 12, cz - 6, cx + 8, cz + 4, y + 8, 4.5f, 0x8E2F26, 0xE9DFC4, 0);
+  for (i = 0; i < 6; i++) {
+    mb_panel(b, 0, cz + 4.03f, cx - 10.5f + i * 3.2f, cx - 9.3f + i * 3.2f, y + 1.2f, y + 2.8f, 0x34475A);
+    mb_panel(b, 0, cz + 4.03f, cx - 10.5f + i * 3.2f, cx - 9.3f + i * 3.2f, y + 4.6f, y + 6.2f, 0x34475A);
+  }
+  mb_box(b, cx + 12, y, cz - 18, cx + 20, y + 6, cz + 10, 0xB8A98C);           /* magazine */
+  mb_gable(b, cx + 12, cz - 18, cx + 20, cz + 10, y + 6, 3.0f, 0x4A4F57, 0xB8A98C, 1);
+  mb_box(b, cx - 20, y, cz + 10, cx + 2, y + 6, cz + 17, 0xC9B79A);            /* barracks */
+  mb_gable(b, cx - 20, cz + 10, cx + 2, cz + 17, y + 6, 3.0f, 0x6B2E26, 0xC9B79A, 0);
+  mb_box(b, cx - 4, y, cz - 22, cx + 2, y + 13, cz - 16, 0xD6CDB8);            /* tower */
+  mb_cone(b, cx - 1, cz - 19, y + 13, 4.4f, 6, 0x2F3A33, 4);
+  float fx = cx + 25, fz = cz - 8;                                             /* flag */
+  mb_box(b, fx - 0.1f, y, fz - 0.1f, fx + 0.1f, y + 14, fz + 0.1f, 0xDADADA);
+  mb_box(b, fx + 0.1f, y + 11.4f, fz - 0.04f, fx + 5.2f, y + 13.9f, fz + 0.04f, 0xBA0C2F);
+  mb_box(b, fx + 1.5f, y + 11.4f, fz - 0.05f, fx + 2.2f, y + 13.9f, fz + 0.05f, 0xFFFFFF);
+  mb_box(b, fx + 0.1f, y + 12.3f, fz - 0.05f, fx + 5.2f, y + 13.0f, fz + 0.05f, 0xFFFFFF);
+  mb_box(b, fx + 1.7f, y + 11.4f, fz - 0.06f, fx + 2.0f, y + 13.9f, fz + 0.06f, 0x00205B);
+  mb_box(b, fx + 0.1f, y + 12.5f, fz - 0.06f, fx + 5.2f, y + 12.8f, fz + 0.06f, 0x00205B);
+  /* a path zig-zagging up the west slope (just paint, the hill is too steep to walk) */
+  for (i = 0; i < 4; i++) {
+    float t0 = i / 4.0f, t1 = (i + 1) / 4.0f, a0 = PI + (i & 1 ? 0.25f : -0.25f), a1 = PI + (i & 1 ? -0.25f : 0.25f);
+    V3 p0 = v3(cx + cosf(a0) * (r0 - (r0 - r1) * t0), h * t0 + 0.15f, cz + sinf(a0) * (r0 - (r0 - r1) * t0));
+    V3 p1 = v3(cx + cosf(a1) * (r0 - (r0 - r1) * t1), h * t1 + 0.15f, cz + sinf(a1) * (r0 - (r0 - r1) * t1));
+    wall_seg(b, p1, p0, fminf(p0.y, p1.y) - 0.3f, 0.35f, 1.6f, 0xB9A982);
   }
 }
 
@@ -132,4 +198,5 @@ void models_init(void) {
   mb_cone(&b, 0, 0, 0, 0.45f, -0.9f, 0xF2C21B, 4);
   mb_cone(&b, 0, 0, 0, 0.45f, 0.12f, 0xF2C21B, 4);
   M_MARKER = done(&b);
+  fortress(&b); M_FORTRESS = done(&b);
 }

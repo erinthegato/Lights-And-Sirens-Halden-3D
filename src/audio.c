@@ -4,7 +4,7 @@
 #include "game.h"
 
 static volatile int a_siren, a_tone, a_horn, a_engine_on, a_chirp;
-static volatile float a_speed, a_breath;
+static volatile float a_speed, a_breath, a_rain;
 static float ph_siren, ph_siren_lfo, ph_horn, ph_eng, ph_breath, chirp_t, noise_lp;
 
 void audio_set_siren(int on, int tone) { a_siren = on; a_tone = tone; }
@@ -12,6 +12,8 @@ void audio_set_engine(float speed, int on) { a_speed = speed; a_engine_on = on; 
 void audio_set_breath(float amount) { a_breath = amount; }
 void audio_chirp(void) { a_chirp = 1; }
 void audio_horn(int on) { a_horn = on; }
+void audio_set_rain(float amount) { a_rain = amount; }
+static float rain_lp;
 
 void game_audio_mix(int16_t *out, int frames, int rate) {
   int i;
@@ -41,6 +43,11 @@ void game_audio_mix(int16_t *out, int frames, int rate) {
       float n = (rand() & 0xFFFF) / 32768.0f - 1.0f;
       noise_lp += (n - noise_lp) * 0.25f;
       s += noise_lp * env * a_breath * 0.18f;
+    }
+    if (a_rain > 0.02f) {   /* rain: soft filtered noise */
+      float n = (rand() & 0xFFFF) / 32768.0f - 1.0f;
+      rain_lp += (n - rain_lp) * 0.08f;
+      s += rain_lp * a_rain * 0.22f;
     }
     if (chirp_t < 0.22f) {
       float f = chirp_t < 0.09f ? 1700 : (chirp_t > 0.13f ? 1250 : 0);

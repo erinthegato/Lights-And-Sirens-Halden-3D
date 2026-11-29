@@ -286,6 +286,34 @@ int main(int argc, char **argv) {
   }
   CHECK(world_live() <= 81, "old chunks are dropped as you move (%d live)", world_live());
 
+  /* landmarks: the Tista and its bridge, Fredriksten fortress */
+  G.pl.p = v3(-92, 0, -58); ensure_loaded(); face(-92, 10); G.pl.pitch = -0.25f; frames(1); shot("22_tista_bridge");
+  CHECK(world_kind(RIVER_CX, -1) == K_RIVER && world_ew(RIVER_CX, -1), "the river has a bridge on the east-west road");
+  float bx = -100, bz = -58;
+  CHECK(world_collide(&bx, &bz, 0.35f, 0.1f) == 0, "the bridge deck can be crossed");
+  bx = -100; bz = -30;
+  CHECK(world_collide(&bx, &bz, 0.35f, 0.1f) > 0, "you can't walk into the river");
+  G.pl.p = v3(icx(4), 0, icz(-3)); ensure_loaded(); face(FORT_X, FORT_Z); G.pl.pitch = 0.1f; frames(1); shot("23_fredriksten");
+  bx = FORT_X + 10; bz = FORT_Z;
+  CHECK(world_collide(&bx, &bz, 0.35f, 0.1f) > 0 && dist2d(bx, bz, FORT_X, FORT_Z) >= FORT_R, "the fortress hill is solid");
+
+  /* night and weather */
+  {
+    int k2; for (k2 = 0; k2 < MAX_CARS; k2++) G.cars[k2].active = 0;
+    G.pl.p = v3(STATION_X + 10, 0, 36); ensure_loaded();
+    G.pc.p = v3(icx(0) + 2, 0, 40); G.pc.yaw = 0; G.pc.lights = 1;
+    car_spawn_near(G.pl.p.x, G.pl.p.z, 20, 90, 0); car_spawn_near(G.pl.p.x, G.pl.p.z, 20, 90, 0);
+    env_set(0, 23.0f); frames(3);
+    CHECK(env_ambient() < 0.5f, "night falls (ambient %.2f at %02d:00)", env_ambient(), (int)env_hours());
+    G.pl.p = v3(icx(0) + 9, 0, 52); face(icx(0) + 2, 30); frames(2); shot("24_night_lights");
+    env_set(2, 13.0f); frames(3);
+    G.pl.p = v3(icx(0) + 6, 0, 30); face(icx(0) + 6, -40); frames(2); shot("25_rain");
+    env_set(3, 17.0f); frames(3); shot("26_snow_dusk");
+    G.pl.p = v3(G.pc.p.x - 1.6f, 0, G.pc.p.z); env_set(0, 1.0f); press(BTN_TRIANGLE); frames(10); shot("27_night_cockpit");
+    press(BTN_TRIANGLE);
+    G.pc.lights = 0; env_set(0, 12.0f); frames(2);
+  }
+
   /* street sign close up */
   G.pl.p = v3(8, 0, 8); ensure_loaded(); face(11, 11); G.pl.pitch = 0.45f; G.pl.p = v3(8.5f, 0, 8.5f); frames(1); shot("20_street_sign");
 

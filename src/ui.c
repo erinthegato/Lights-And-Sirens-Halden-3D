@@ -23,6 +23,7 @@
 #define MDT_GRN 0x58C878FF
 #define MDT_AMB 0xE8B040FF
 
+int ui_pass;
 typedef struct { int valid; float sx0, sy0, sx1, sy1, cw, ch; } TouchMap;
 static TouchMap tm_mdt, tm_nb;
 static int touch_was;   /* front touch held last frame */
@@ -338,12 +339,14 @@ static void draw_map(float x, float y, float w, float h, float cxw, float czw, f
 #define MY(wz) (y + h * 0.5f + ((wz) - czw) * scale)
   for (iz = pcz - 4; iz <= pcz + 4; iz++) for (ix = pcx - 4; ix <= pcx + 4; ix++) {
     float rx0, ry0, rx1, ry1;
-    struct { float a, b, c, d; uint32_t col; int on; } R[3] = {
+    struct { float a, b, c, d; uint32_t col; int on; } R[5] = {
       {ix * CHUNK, iz * CHUNK, ix * CHUNK + 12, iz * CHUNK + 64, dark ? 0x56606AFF : 0xE8E6DEFF, world_ns(ix, iz)},
       {ix * CHUNK, iz * CHUNK, ix * CHUNK + 64, iz * CHUNK + 12, dark ? 0x56606AFF : 0xE8E6DEFF, world_ew(ix, iz)},
-      {ix * CHUNK, iz * CHUNK + (world_ew(ix, iz) ? 14 : 0), ix * CHUNK + 64, iz * CHUNK + 64, dark ? 0x1E3E5AFF : 0x7FAFD0FF, iz >= WATER_Z}};
+      {ix * CHUNK, iz * CHUNK + (world_ew(ix, iz) ? 14 : 0), ix * CHUNK + 64, iz * CHUNK + 64, dark ? 0x1E3E5AFF : 0x7FAFD0FF, iz >= WATER_Z},
+      {ix * CHUNK + 16, iz * CHUNK + (world_ew(ix, iz) ? 12 : 0), ix * CHUNK + 60, iz * CHUNK + 64, dark ? 0x1E3E5AFF : 0x7FAFD0FF, world_kind(ix, iz) == K_RIVER},
+      {ix * CHUNK + 14, iz * CHUNK + 14, ix * CHUNK + 64, iz * CHUNK + 64, dark ? 0x3A3A30FF : 0x8C8C78FF, world_kind(ix, iz) == K_FORTRESS}};
     int k;
-    for (k = 2; k >= 0; k--) {
+    for (k = 4; k >= 0; k--) {
       if (!R[k].on) continue;
       rx0 = clampf(MX(R[k].a), x, x1); ry0 = clampf(MY(R[k].b), y, y1);
       rx1 = clampf(MX(R[k].c), x, x1); ry1 = clampf(MY(R[k].d), y, y1);
@@ -369,7 +372,7 @@ static void draw_map(float x, float y, float w, float h, float cxw, float czw, f
 
 static void mdt_header(const char *title) {
   char t[64];
-  int mins = (int)(G.time / 60) + 8 * 60;
+  int mins = (int)(env_hours() * 60);
   cv_rect(0, 0, 480, 272, MDT_BG);
   cv_rect(0, 0, 480, 20, 0x1B3A6BFF);
   cv_text(6, 6, 1, 0xFFFFFFFF, "POLITI  MDT");
@@ -539,6 +542,9 @@ static void mdt_draw(void) {
   }
 }
 
+/* canvases only go out in the second pass, after the night darkening, so screens stay bright */
+static void ui_flush(M4 mv) { if (ui_pass == 1) cv_flush(G.proj, mv); else cv_begin(); }
+
 /* ===================== in-world screens (patrol car) ===================== */
 static M4 car_m(void) { return m4_mul(m4_trans(G.pc.p.x, 0, G.pc.p.z), m4_roty(G.pc.yaw)); }
 M4 laptop_local(void) { return m4_mul(m4_trans(0.25f, 1.13f, -0.52f), m4_mul(m4_roty(-0.68f), m4_rotx(-0.22f))); }
@@ -548,11 +554,10 @@ void ui_draw_world_screens(M4 view) {
   M4 car = m4_mul(view, car_m());
   /* the laptop lid */
   M4 lid = m4_mul(car, laptop_local());
-  glMatrixMode(GL_MODELVIEW); glLoadMatrixf(lid.m);
-  model_draw(&M_LAPTOP);
+  if (ui_pass == 0) { glMatrixMode(GL_MODELVIEW); glLoadMatrixf(lid.m); model_draw(&M_LAPTOP); }
   cv_begin(); mdt_draw();
   M4 lp = panel_matrix(m4_mul(lid, m4_trans(0, 0, 0.003f)), 0.42f, 0.238f, 480, 272);
-  cv_flush(G.proj, lp);
+  ui_flush(lp);
   touch_map_set(&tm_mdt, G.proj, lp, 480, 272);
 
   /* speedometer in the instrument cluster */
@@ -567,7 +572,7 @@ void ui_draw_world_screens(M4 view) {
   if (G.pl.custody >= 0) cv_text(10, 74, 1, 0xE8B040FF, "REAR DOOR LOCK");
   if (G.pc.lights) cv_rect(214, 8, 16, 8, ((int)(G.time * 6) & 1) ? 0x4FA2FFFF : 0x1B3A6BFF);
   M4 sp = panel_matrix(m4_mul(car, m4_trans(-0.37f, 1.055f, -0.718f)), 0.26f, 0.0975f, 240, 90);
-  cv_flush(G.proj, sp);
+  ui_flush(sp);
 
   /* light and siren controller on the dash */
   cv_begin();
@@ -583,11 +588,12 @@ void ui_draw_world_screens(M4 view) {
     cv_text(12 + k * 64, 68, 1, G.pc.tone == k ? 0x0B0F12FF : 0x7F93A6FF, TONE[k]);
   }
   M4 sw = panel_matrix(m4_mul(car, m4_mul(m4_trans(0.0f, 0.8f, -0.617f), m4_rotx(-0.25f))), 0.2f, 0.1f, 200, 100);
-  cv_flush(G.proj, sw);
+  ui_flush(sw);
 }
 
 /* ===================== things in hand ===================== */
 static void draw_held(Model *m, M4 local) {
+  if (ui_pass != 0) return;
   glMatrixMode(GL_MODELVIEW); glLoadMatrixf(local.m);
   model_draw(m);
 }
@@ -611,7 +617,7 @@ void ui_draw_viewmodel(void) {
     cv_text(104, 70, 1, 0x58C878FF, "KM/H");
     cv_text(6, 4, 1, 0x58C878FF, (pl->raise > 0.8f) ? "LOCK" : "HOLD R");
     M4 lcd = panel_matrix(m4_mul(m, m4_trans(0, 0.006f, 0.021f)), 0.07f, 0.045f, 140, 90);
-    cv_flush(G.proj, lcd);
+    ui_flush(lcd);
   }
 
   /* phone: map of the area, the street you are on and the active call */
@@ -623,14 +629,14 @@ void ui_draw_viewmodel(void) {
     cv_begin();
     cv_rect(0, 0, 150, 300, 0x0B0F12FF);
     cv_text(6, 6, 1, 0xD8E4EEFF, "KART");
-    int mins = (int)(G.time / 60) + 8 * 60;
+    int mins = (int)(env_hours() * 60);
     snprintf(t, sizeof t, "%02d:%02d", (mins / 60) % 24, mins % 60); cv_text(114, 6, 1, 0xD8E4EEFF, t);
     draw_map(4, 18, 142, 230, pl->p.x, pl->p.z, 0.55f, 0);
     char l[2][40]; int k, n = wrap(world_street_at(pl->p.x, pl->p.z), 22, l, 2);
     for (k = 0; k < n; k++) cv_text(6, 254 + k * 10, 1, 0xFFFFFFFF, l[k]);
     if (G.co.state >= 2) { snprintf(t, sizeof t, "CALL %dm", (int)dist2d(pl->p.x, pl->p.z, G.co.x, G.co.z)); cv_text(6, 280, 1, 0xE8B040FF, t); }
     M4 scr = panel_matrix(m4_mul(m, m4_trans(0, 0, 0.001f)), 0.072f, 0.144f, 150, 300);
-    cv_flush(G.proj, scr);
+    ui_flush(scr);
   }
 
   /* notebook: what you know and what you can do next */
@@ -654,7 +660,7 @@ void ui_draw_viewmodel(void) {
       cv_text(14, y, 1, i == nb->sel ? INK_RED : INK, OPT_TEXT[nb->opt[i]]);
     }
     M4 pg = panel_matrix(m4_mul(m, m4_trans(0, 0, 0.001f)), 0.2f, 0.26f, 200, 260);
-    cv_flush(G.proj, pg);
+    ui_flush(pg);
     touch_map_set(&tm_nb, G.proj, pg, 200, 260);
   } else tm_nb.valid = 0;
 
@@ -680,7 +686,7 @@ void ui_draw_viewmodel(void) {
       else { cv_text(58, 78, 1, INK, "Class B"); cv_text(58, 90, 1, p->licence == LIC_EXPIRED ? INK_RED : INK, p->licence == LIC_EXPIRED ? "Valid to 2024" : "Valid to 2031"); }
     }
     M4 cd = panel_matrix(m4_mul(m, m4_trans(0, 0, 0.001f)), 0.086f, 0.054f, 172, 108);
-    cv_flush(G.proj, cd);
+    ui_flush(cd);
   }
 
   /* handheld radio: comes up on the left when dispatch talks */
@@ -698,7 +704,7 @@ void ui_draw_viewmodel(void) {
     char l[5][40]; int k, n = wrap(G.radio[0], 16, l, 5);
     for (k = 0; k < n; k++) cv_text(1, 12 + k * 10, 1, 0x1E2A14FF, l[k]);
     M4 lcd = panel_matrix(m4_mul(m, m4_trans(0, 0.04f, 0.001f)), 0.06f, 0.04f, 96, 64);
-    cv_flush(G.proj, lcd);
+    ui_flush(lcd);
   }
 }
 
@@ -738,7 +744,7 @@ void ui_draw_overlay(void) {
     snprintf(t, sizeof t, "Quality %d  fog %.0f m  detail %.0f m", G.quality, G.fog_end, G.detail_dist); cv_text(12, 24, 1, 0xFFFFFFFF, t);
     snprintf(t, sizeof t, "Chunks %d  vertices %dk", world_live(), world_verts() / 1000); cv_text(12, 36, 1, 0xFFFFFFFF, t);
     snprintf(t, sizeof t, "People %d  cars %d", np, nc); cv_text(12, 48, 1, 0xFFFFFFFF, t);
-    snprintf(t, sizeof t, "Pos %.0f %.0f", G.pl.p.x, G.pl.p.z); cv_text(12, 60, 1, 0xFFFFFFFF, t);
+    snprintf(t, sizeof t, "Pos %.0f %.0f  %s %02d:%02d", G.pl.p.x, G.pl.p.z, env_weather_name(), (int)env_hours(), (int)(env_hours() * 60) % 60); cv_text(12, 60, 1, 0xFFFFFFFF, t);
   }
   glDisable(GL_DEPTH_TEST); glDisable(GL_FOG);
   cv_flush(o, m4_id());
@@ -760,7 +766,7 @@ void callout_offer(void) {
     int bx = cfloor(px) + rand() % 9 - 4, bz = cfloor(pz) + rand() % 9 - 4;
     if (!world_town(bx, bz)) continue;
     int k = world_kind(bx, bz);
-    if (k == K_WATER || k == K_POLICE) continue;
+    if (k == K_WATER || k == K_POLICE || k == K_RIVER || k == K_FORTRESS) continue;
     float x = bx * CHUNK + 11, z = bz * CHUNK + 11 + (rand() % 50);
     float d = dist2d(x, z, px, pz);
     if (d < 120 || d > 320) continue;

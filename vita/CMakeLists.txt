@@ -27,7 +27,7 @@ set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -O2 -std=gnu99 -Wall -ffast-math -fno-strict
 add_executable(${PROJECT_NAME}
   ${ROOT}/src/mesh.c ${ROOT}/src/world.c ${ROOT}/src/hud.c ${ROOT}/src/models.c ${ROOT}/src/records.c
   ${ROOT}/src/actors.c ${ROOT}/src/gesture.c ${ROOT}/src/audio.c ${ROOT}/src/player.c ${ROOT}/src/ui.c
-  ${ROOT}/src/game.c ${ROOT}/src/main_vita.c)
+  ${ROOT}/src/game.c ${ROOT}/src/env.c ${ROOT}/src/main_vita.c)
 target_include_directories(${PROJECT_NAME} PRIVATE ${ROOT}/src)
 target_compile_definitions(${PROJECT_NAME} PRIVATE PLATFORM_VITA=1)
 target_link_libraries(${PROJECT_NAME}

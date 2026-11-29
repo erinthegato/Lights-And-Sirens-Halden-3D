@@ -206,7 +206,7 @@ void court_update(float now) {
 }
 
 /* ---------- saves ---------- */
-#define SAVE_MAGIC 0x4C415332   /* "LAS2" */
+#define SAVE_MAGIC 0x4C415333   /* "LAS3" */
 void records_save(const char *dir) {
   char path[200]; FILE *f;
   snprintf(path, sizeof path, "%s/records.dat", dir);
@@ -217,6 +217,12 @@ void records_save(const char *dir) {
   fwrite(&next_id, 4, 1, f); fwrite(&next_case, 4, 1, f); fwrite(stats, 4, 6, f);
   fwrite(PERS, sizeof PERS, 1, f); fwrite(VEH, sizeof VEH, 1, f);
   fwrite(&ncases, 4, 1, f); fwrite(CASES, sizeof CASES, 1, f);
+  /* the shift: clock, weather, where you and the car are */
+  float sh[16];
+  env_get(sh);
+  sh[4] = G.time; sh[5] = G.pl.p.x; sh[6] = G.pl.p.z; sh[7] = G.pl.yaw; sh[8] = (float)G.pl.in_car;
+  sh[9] = G.pc.p.x; sh[10] = G.pc.p.z; sh[11] = G.pc.yaw; sh[12] = sh[13] = sh[14] = sh[15] = 0;
+  fwrite(sh, 4, 16, f);
   fclose(f);
 }
 
@@ -229,10 +235,19 @@ void records_load(const char *dir) {
   int ok = fread(&next_id, 4, 1, f) == 1 && fread(&next_case, 4, 1, f) == 1 && fread(stats, 4, 6, f) == 6 &&
            fread(PERS, sizeof PERS, 1, f) == 1 && fread(VEH, sizeof VEH, 1, f) == 1 &&
            fread(&ncases, 4, 1, f) == 1 && fread(CASES, sizeof CASES, 1, f) == 1;
+  float sh[16];
+  int shift = ok && fread(sh, 4, 16, f) == 16;
   fclose(f);
   if (!ok || ncases < 0 || ncases > MAX_CASES) { records_init(); return; }
   G.arrests = stats[0]; G.fines = stats[1]; G.convictions = stats[2]; G.complaints = stats[3]; G.reputation = stats[4];
   for (i = 0; i < MAX_PERSONS; i++) PERS[i].in_use = 0;
   for (i = 0; i < MAX_VEH; i++) VEH[i].in_use = 0;
-  for (i = 0; i < ncases; i++) if (CASES[i].status == CASE_PENDING) CASES[i].hearing_at = 60 + i * 20;  /* game clock restarts */
+  if (shift && sh[4] >= 0 && sh[4] < 1e7f) {
+    env_put(sh);
+    G.time = sh[4];
+    G.pl.p = v3(sh[5], 0, sh[6]); G.pl.yaw = sh[7];
+    G.pc.p = v3(sh[9], 0, sh[10]); G.pc.yaw = sh[11];
+    if (sh[8] > 0.5f) { G.pl.in_car = 1; G.pl.yaw = 0; G.pl.p = G.pc.p; }
+  }
+  for (i = 0; i < ncases; i++) if (CASES[i].status == CASE_PENDING && CASES[i].hearing_at > G.time + 400) CASES[i].hearing_at = G.time + 60 + i * 20;
 }

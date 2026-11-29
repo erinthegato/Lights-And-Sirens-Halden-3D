@@ -354,6 +354,31 @@ int main(int argc, char **argv) {
     G.pl.custody = -1; G.custody_remote = 0;
   }
 
+  /* pursuits: dodging, spikes, PIT */
+  {
+    int k2, t; for (k2 = 0; k2 < MAX_CARS; k2++) G.cars[k2].active = 0;
+    G.pl.p = v3(icx(0) + 30, 0, icz(-3) + 30); ensure_loaded();
+    int f = car_spawn_near(G.pl.p.x, G.pl.p.z, 20, 120, 0);
+    CHECK(f >= 0, "pursuit car");
+    if (f >= 0) {
+      G.cars[f].state = CS_FLEE;
+      CHECK(pursuit_car() == f, "pursuit detected");
+      radio_menu_open();
+      CHECK(G.rmenu_opt[0] == 6, "radio offers a spike strip during a pursuit");
+      press(BTN_CROSS);
+      CHECK(G.spike.active, "spike strip laid ahead of the fleeing car");
+      for (t = 0; t < 30 * 40 && !G.cars[f].flat; t++) { G.pl.p = v3(G.cars[f].p.x + 30, 0, G.cars[f].p.z); frames(1); world_update(G.pl.p.x, G.pl.p.z); }
+      CHECK(G.cars[f].flat, "fleeing car drives over the spikes (%.0f s)", t / 30.0f);
+      for (t = 0; t < 30 * 40 && G.cars[f].state == CS_FLEE; t++) { G.pl.p = v3(G.cars[f].p.x + 30, 0, G.cars[f].p.z); frames(1); }
+      CHECK(G.cars[f].state != CS_FLEE, "with flat tyres it gives up");
+      G.cars[f].state = CS_FLEE; car_pit(f);
+      CHECK(G.cars[f].state == CS_SPIN, "PIT makes it spin");
+      frames(60);
+      CHECK(G.cars[f].state == CS_STOPPED, "and stop");
+      G.spike.active = 0;
+    }
+  }
+
   /* night and weather */
   {
     int k2; for (k2 = 0; k2 < MAX_CARS; k2++) G.cars[k2].active = 0;

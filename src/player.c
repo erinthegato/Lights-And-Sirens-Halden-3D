@@ -232,7 +232,12 @@ static void in_car(const Input *in, float dt, int gest) {
     Car *c = &G.cars[k];
     if (!c->active) continue;
     float dx = pc->p.x - c->p.x, dz = pc->p.z - c->p.z, d = sqrtf(dx * dx + dz * dz);
-    if (d < 2.6f && d > 1e-3f) { pc->p.x = c->p.x + dx / d * 2.6f; pc->p.z = c->p.z + dz / d * 2.6f; hit = 1; }
+    if (d < 2.6f && d > 1e-3f) {
+      /* PIT: nudge a fleeing car's back corner while alongside it, at speed */
+      float cfx = fwdx(c->yaw), cfz = fwdz(c->yaw), along = dx * cfx + dz * cfz, lat = fabsf(dx * -cfz + dz * cfx);
+      if (c->state == CS_FLEE && along < 0.3f && lat > 0.6f && pc->speed > 6 && fabsf(wrapa(pc->yaw - c->yaw)) < 0.8f) car_pit(k);
+      pc->p.x = c->p.x + dx / d * 2.6f; pc->p.z = c->p.z + dz / d * 2.6f; hit = 1;
+    }
   }
   for (k = 0; k < MAX_PEDS; k++) {
     Ped *pd = &G.peds[k];

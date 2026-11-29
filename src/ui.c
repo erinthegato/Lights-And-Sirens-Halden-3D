@@ -338,7 +338,7 @@ void mdt_input(const Input *in) {
 }
 
 /* ===================== radio menu ===================== */
-enum { R_CALL, R_BACKUP, R_STANDDOWN, R_TRANSPORT, R_TOW, R_CLOSE };
+enum { R_CALL, R_BACKUP, R_STANDDOWN, R_TRANSPORT, R_TOW, R_CLOSE, R_SPIKES };
 
 static const char *radio_opt_text(int o) {
   switch (o) {
@@ -347,6 +347,7 @@ static const char *radio_opt_text(int o) {
   case R_STANDDOWN: return ">STAND DOWN BKUP";
   case R_TRANSPORT: return ">PRISONER VAN";
   case R_TOW: return ">TOW TRUCK";
+  case R_SPIKES: return ">SPIKE STRIP";
   default: return ">CLOSE";
   }
 }
@@ -360,6 +361,7 @@ void radio_menu_open(void) {
   float px = G.pl.p.x, pz = G.pl.p.z;
   for (k = 0; k < MAX_CARS; k++) if (G.cars[k].active && !G.cars[k].kind && G.cars[k].state == CS_PARKED && dist2d(G.cars[k].p.x, G.cars[k].p.z, px, pz) < 40) parked = 1;
   G.rmenu_n = 0;
+  if (pursuit_car() >= 0 && !G.spike.active) G.rmenu_opt[G.rmenu_n++] = R_SPIKES;
   G.rmenu_opt[G.rmenu_n++] = R_CALL;
   G.rmenu_opt[G.rmenu_n++] = service_active(SV_BACKUP) >= 0 ? R_STANDDOWN : R_BACKUP;
   if (G.pl.escort >= 0 && service_active(SV_VAN) < 0 && G.pl.custody < 0) G.rmenu_opt[G.rmenu_n++] = R_TRANSPORT;
@@ -380,6 +382,7 @@ static void radio_do(int o) {
   case R_STANDDOWN: service_dismiss(SV_BACKUP); break;
   case R_TRANSPORT: service_call(SV_VAN); break;
   case R_TOW: service_call(SV_TOW); break;
+  case R_SPIKES: spikes_deploy(); break;
   default: break;
   }
 }
@@ -388,7 +391,7 @@ void radio_menu_input(const Input *in) {
   float u, v;
   if (pressed(BTN_UP)) G.rmenu_sel = (G.rmenu_sel + G.rmenu_n - 1) % G.rmenu_n;
   if (pressed(BTN_DOWN)) G.rmenu_sel = (G.rmenu_sel + 1) % G.rmenu_n;
-  if (touch_tap(in, &tm_radio, &u, &v)) { int row = (int)((v - 11) / 10); if (row >= 0 && row < G.rmenu_n) { radio_do(G.rmenu_opt[row]); return; } }
+  if (touch_tap(in, &tm_radio, &u, &v)) { int row = (int)((v - 11) / fminf(10, 53.0f / G.rmenu_n)); if (row >= 0 && row < G.rmenu_n) { radio_do(G.rmenu_opt[row]); return; } }
   if (pressed(BTN_CROSS)) radio_do(G.rmenu_opt[G.rmenu_sel]);
   else if (pressed(BTN_CIRCLE) || G.last_gesture == G_SWIPE_U) G.rmenu_open = 0;
 }
@@ -770,9 +773,10 @@ void ui_draw_viewmodel(void) {
     if (G.rmenu_open) {
       int k;
       cv_text(2, 1, 1, 0x1E2A14FF, "CH1  REQUEST");
+      float rh = fminf(10, 53.0f / G.rmenu_n);
       for (k = 0; k < G.rmenu_n; k++) {
-        if (k == G.rmenu_sel) cv_rect(0, 11 + k * 10, 96, 10, 0x1E2A14FF);
-        cv_text(2, 12 + k * 10, 1, k == G.rmenu_sel ? 0x9BB07AFF : 0x1E2A14FF, radio_opt_text(G.rmenu_opt[k]));
+        if (k == G.rmenu_sel) cv_rect(0, 11 + k * rh, 96, rh, 0x1E2A14FF);
+        cv_text(2, 11 + k * rh + (rh - 8) * 0.5f, 1, k == G.rmenu_sel ? 0x9BB07AFF : 0x1E2A14FF, radio_opt_text(G.rmenu_opt[k]));
       }
     } else {
       cv_text(2, 1, 1, 0x1E2A14FF, "CH1 HALDEN");

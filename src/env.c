@@ -205,3 +205,7 @@ void env_draw_precip(M4 view) {
   glDrawArrays(GL_TRIANGLES, 0, nev);
   glDisable(GL_BLEND); glDepthMask(GL_TRUE); glEnable(GL_CULL_FACE);
 }
+
+/* the shift's weather, for the save file */
+void env_get(float *v) { v[0] = (float)weather; v[1] = weather_t; v[2] = precip; v[3] = cloud; }
+void env_put(const float *v) { weather = (int)v[0] & 3; weather_t = v[1]; precip = v[2]; cloud = v[3]; }

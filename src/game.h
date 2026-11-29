@@ -40,6 +40,7 @@ const char *world_street_at(float x, float z);
 void world_init(void);
 void world_update(float px, float pz);
 void world_draw(M4 view, V3 eye, float yaw, float hfov);
+void world_draw_night(M4 view, V3 eye, float yaw, float hfov);
 void quality_update(float dt);
 void world_flush(void);                /* wait until every queued chunk is built (loading / tests) */
 int world_ready_around(float px, float pz);
@@ -83,8 +84,10 @@ M4 panel_matrix(M4 base, float w, float h, float cw, float ch);
 /* ---------------- models ---------------- */
 #define PED_VARIANTS 8
 #define CAR_COLORS 7
+typedef struct { Model part[5]; } PedParts;   /* body, left leg, right leg, left arm, right arm */
+extern PedParts PED_PARTS[PED_VARIANTS], OFFICER_PARTS;
 extern Model M_PED[PED_VARIANTS], M_CAR[CAR_COLORS], M_POLICE, M_POD_ON, M_POD_OFF;
-extern Model M_FORTRESS, M_OFFICER, M_VAN, M_TOW, M_COCKPIT, M_WHEEL, M_LAPTOP, M_RADAR, M_RADIO, M_PHONE, M_NOTEBOOK, M_IDCARD, M_MARKER, M_HANDS;
+extern Model M_SPIKES, M_FORTRESS, M_OFFICER, M_VAN, M_TOW, M_COCKPIT, M_WHEEL, M_LAPTOP, M_RADAR, M_RADIO, M_PHONE, M_NOTEBOOK, M_IDCARD, M_MARKER, M_HANDS;
 void models_init(void);
 
 /* ---------------- people, vehicles, reports and court (records.c) ---------------- */
@@ -148,15 +151,18 @@ typedef struct {
   int bx, bz, corner, dir, will_flee;
   int fx, fz, fdir, before_down;      /* fleeing: next street corner, direction we came from */
   int officer, unit, hold;            /* backup officer (and their car); hold: kept cuffed by backup */
+  float anim, moving;                 /* walk cycle */
 } Ped;
-enum { CS_DRIVE, CS_PULLING, CS_STOPPED, CS_PARKED, CS_FLEE };
+enum { CS_DRIVE, CS_PULLING, CS_STOPPED, CS_PARKED, CS_FLEE, CS_SPIN };
 typedef struct {
   int active, state, veh, driver, color, callout;
   V3 p; float yaw, speed, cruise, pull_t, weave;
   int ix, iz, d, nd, phase; float tx, tz;
   int kind, svc_state, lights;        /* kind: 0 traffic, 1 backup, 2 prisoner van, 3 tow truck */
   float dest_x, dest_z, svc_t;
+  int flat; float spin_t;             /* tyres shredded by a spike strip; PIT spin */
 } Car;
+typedef struct { int active; float x, z, yaw, t; } Spike;
 enum { SV_NONE, SV_BACKUP, SV_VAN, SV_TOW };
 enum { SVS_DRIVING, SVS_ON_SCENE, SVS_LEAVING };
 #define MAX_PEDS 22
@@ -171,6 +177,9 @@ void car_resume(int i);
 int service_call(int kind);
 int service_active(int kind);   /* index of that unit on its way or on scene, or -1 */
 void service_dismiss(int kind);
+int pursuit_car(void);          /* a car in a pursuit right now, or -1 */
+void spikes_deploy(void);
+void car_pit(int i);
 void ped_knock(int i, float from_x, float from_z);
 void ped_start_flee(Ped *pd);
 extern const char *SHIRT_NAMES[PED_VARIANTS];
@@ -207,6 +216,8 @@ int env_weather(void);
 const char *env_weather_name(void);
 void env_update(float dt);
 void env_set(int weather, float hours);
+void env_get(float *v4);
+void env_put(const float *v4);
 void env_sky(float *rgb);
 void env_draw_darken(void);
 void env_draw_lights(M4 view);
@@ -241,7 +252,7 @@ typedef struct {
   int mode; float time; float dt;
   Player pl; Patrol pc;
   Ped peds[MAX_PEDS]; Car cars[MAX_CARS];
-  Notebook nb; Callout co;
+  Notebook nb; Callout co; Spike spike;
   Gesture gest; int last_gesture; float gesture_t;
   int mdt_open, mdt_page, mdt_sel, mdt_scroll; uint16_t book_sel; int book_cursor;
   char radio[4][80]; float radio_t;

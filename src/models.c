@@ -3,8 +3,9 @@
 #include "game.h"
 #include "glinc.h"
 
+PedParts PED_PARTS[PED_VARIANTS], OFFICER_PARTS;
 Model M_PED[PED_VARIANTS], M_CAR[CAR_COLORS], M_POLICE, M_POD_ON, M_POD_OFF;
-Model M_FORTRESS, M_OFFICER, M_VAN, M_TOW, M_COCKPIT, M_WHEEL, M_LAPTOP, M_RADAR, M_RADIO, M_PHONE, M_NOTEBOOK, M_IDCARD, M_MARKER, M_HANDS;
+Model M_SPIKES, M_FORTRESS, M_OFFICER, M_VAN, M_TOW, M_COCKPIT, M_WHEEL, M_LAPTOP, M_RADAR, M_RADIO, M_PHONE, M_NOTEBOOK, M_IDCARD, M_MARKER, M_HANDS;
 
 static Model done(MeshB *b) { Model m = model_upload(b); mb_free(b); return m; }
 
@@ -12,22 +13,27 @@ static void bottom(MeshB *b, float x0, float y, float z0, float x1, float z1, ui
   mb_quad(b, v3(x0, y, z0), v3(x1, y, z0), v3(x1, y, z1), v3(x0, y, z1), c);
 }
 
-static void ped(MeshB *b, uint32_t shirt, uint32_t pants, uint32_t skin, uint32_t hair) {
-  mb_box(b, -0.2f, 0, -0.1f, -0.04f, 0.86f, 0.1f, pants);
-  mb_box(b, 0.04f, 0, -0.1f, 0.2f, 0.86f, 0.1f, pants);
-  mb_box(b, -0.22f, 0, -0.16f, -0.03f, 0.08f, 0.1f, 0x222222);
-  mb_box(b, 0.03f, 0, -0.16f, 0.22f, 0.08f, 0.1f, 0x222222);
-  mb_box(b, -0.25f, 0.84f, -0.13f, 0.25f, 1.46f, 0.13f, shirt);
-  mb_box(b, -0.35f, 0.82f, -0.08f, -0.25f, 1.42f, 0.08f, shirt);
-  mb_box(b, 0.25f, 0.82f, -0.08f, 0.35f, 1.42f, 0.08f, shirt);
-  mb_box(b, -0.34f, 0.7f, -0.07f, -0.26f, 0.82f, 0.07f, skin);
-  mb_box(b, 0.26f, 0.7f, -0.07f, 0.34f, 0.82f, 0.07f, skin);
-  mb_box(b, -0.06f, 1.46f, -0.06f, 0.06f, 1.53f, 0.06f, skin);
-  mb_box(b, -0.115f, 1.52f, -0.12f, 0.115f, 1.78f, 0.11f, skin);
-  mb_box(b, -0.125f, 1.72f, -0.13f, 0.125f, 1.83f, 0.13f, hair);
-  mb_box(b, -0.125f, 1.56f, 0.09f, 0.125f, 1.75f, 0.13f, hair);
-  mb_panel(b, 1, -0.121f, -0.08f, -0.03f, 1.64f, 1.68f, 0x202020);   /* eyes */
-  mb_panel(b, 1, -0.121f, 0.03f, 0.08f, 1.64f, 1.68f, 0x202020);
+/* a person in parts so legs and arms can swing: part 0 body, 1-2 legs, 3-4 arms, -1 = everything */
+static void ped_part(MeshB *b, int part, uint32_t shirt, uint32_t pants, uint32_t skin, uint32_t hair) {
+  if (part < 0 || part == 1) { mb_box(b, -0.2f, 0, -0.1f, -0.04f, 0.86f, 0.1f, pants); mb_box(b, -0.22f, 0, -0.16f, -0.03f, 0.08f, 0.1f, 0x222222); }
+  if (part < 0 || part == 2) { mb_box(b, 0.04f, 0, -0.1f, 0.2f, 0.86f, 0.1f, pants); mb_box(b, 0.03f, 0, -0.16f, 0.22f, 0.08f, 0.1f, 0x222222); }
+  if (part < 0 || part == 3) { mb_box(b, -0.35f, 0.82f, -0.08f, -0.25f, 1.42f, 0.08f, shirt); mb_box(b, -0.34f, 0.7f, -0.07f, -0.26f, 0.82f, 0.07f, skin); }
+  if (part < 0 || part == 4) { mb_box(b, 0.25f, 0.82f, -0.08f, 0.35f, 1.42f, 0.08f, shirt); mb_box(b, 0.26f, 0.7f, -0.07f, 0.34f, 0.82f, 0.07f, skin); }
+  if (part <= 0) {
+    mb_box(b, -0.25f, 0.84f, -0.13f, 0.25f, 1.46f, 0.13f, shirt);
+    mb_box(b, -0.06f, 1.46f, -0.06f, 0.06f, 1.53f, 0.06f, skin);
+    mb_box(b, -0.115f, 1.52f, -0.12f, 0.115f, 1.78f, 0.11f, skin);
+    mb_box(b, -0.125f, 1.72f, -0.13f, 0.125f, 1.83f, 0.13f, hair);
+    mb_box(b, -0.125f, 1.56f, 0.09f, 0.125f, 1.75f, 0.13f, hair);
+    mb_panel(b, 1, -0.121f, -0.08f, -0.03f, 1.64f, 1.68f, 0x202020);   /* eyes */
+    mb_panel(b, 1, -0.121f, 0.03f, 0.08f, 1.64f, 1.68f, 0x202020);
+  }
+}
+static void ped(MeshB *b, uint32_t shirt, uint32_t pants, uint32_t skin, uint32_t hair) { ped_part(b, -1, shirt, pants, skin, hair); }
+static void officer_extras(MeshB *b) {
+  mb_box(b, -0.26f, 0.95f, -0.14f, 0.26f, 1.45f, 0.14f, 0xD9E021);
+  mb_box(b, -0.26f, 1.12f, -0.145f, 0.26f, 1.18f, 0.145f, 0xC8C8C8);
+  mb_box(b, -0.13f, 1.8f, -0.17f, 0.13f, 1.88f, 0.13f, 0x151A26);
 }
 
 static void car(MeshB *b, uint32_t col, int police) {
@@ -142,17 +148,20 @@ void models_init(void) {
   static const uint32_t SKIN[4] = {0xE9C6A5, 0xD4A27E, 0xB07B57, 0x7A5038};
   static const uint32_t HAIR[4] = {0x2B1E14, 0xC9A35A, 0x5A3A22, 0x8A8A8A};
   int i;
-  for (i = 0; i < PED_VARIANTS; i++) { ped(&b, SHIRT[i], PANTS[i % 4], SKIN[(i * 3) % 4], HAIR[(i * 5 + 1) % 4]); M_PED[i] = done(&b); }
+  for (i = 0; i < PED_VARIANTS; i++) {
+    uint32_t sh = SHIRT[i], pa = PANTS[i % 4], sk = SKIN[(i * 3) % 4], ha = HAIR[(i * 5 + 1) % 4];
+    ped(&b, sh, pa, sk, ha); M_PED[i] = done(&b);
+    ped_part(&b, 0, sh, pa, sk, ha); PED_PARTS[i].part[0] = done(&b);
+    int k; for (k = 1; k < 5; k++) { ped_part(&b, k, sh, pa, sk, ha); PED_PARTS[i].part[k] = done(&b); }
+  }
 
   static const uint32_t CARC[CAR_COLORS] = {0xC9CCD1, 0x1E1F22, 0x8E1B1B, 0x1E3F73, 0xE9E7E1, 0x4F6B4C, 0x6A6E75};
   for (i = 0; i < CAR_COLORS; i++) { car(&b, CARC[i], 0); M_CAR[i] = done(&b); }
   car(&b, 0xF4F4F2, 1); M_POLICE = done(&b);
   /* police officer: dark uniform, yellow high-vis vest, cap */
-  ped(&b, 0x1F2533, 0x1F2533, 0xE2BC98, 0x2B1E14);
-  mb_box(&b, -0.26f, 0.95f, -0.14f, 0.26f, 1.45f, 0.14f, 0xD9E021);
-  mb_box(&b, -0.26f, 1.12f, -0.145f, 0.26f, 1.18f, 0.145f, 0xC8C8C8);
-  mb_box(&b, -0.13f, 1.8f, -0.17f, 0.13f, 1.88f, 0.13f, 0x151A26);
-  M_OFFICER = done(&b);
+  ped(&b, 0x1F2533, 0x1F2533, 0xE2BC98, 0x2B1E14); officer_extras(&b); M_OFFICER = done(&b);
+  ped_part(&b, 0, 0x1F2533, 0x1F2533, 0xE2BC98, 0x2B1E14); officer_extras(&b); OFFICER_PARTS.part[0] = done(&b);
+  { int k; for (k = 1; k < 5; k++) { ped_part(&b, k, 0x1F2533, 0x1F2533, 0xE2BC98, 0x2B1E14); OFFICER_PARTS.part[k] = done(&b); } }
   { /* prisoner transport van */
     int k, row;
     mb_box(&b, -0.98f, 0.35f, -1.5f, 0.98f, 2.35f, 2.7f, 0xF4F4F2);
@@ -232,4 +241,7 @@ void models_init(void) {
   mb_cone(&b, 0, 0, 0, 0.45f, 0.12f, 0xF2C21B, 4);
   M_MARKER = done(&b);
   fortress(&b); M_FORTRESS = done(&b);
+  { int k; mb_box(&b, -2.2f, 0, -0.2f, 2.2f, 0.06f, 0.2f, 0x1A1A1A);   /* spike strip across a lane */
+    for (k = 0; k < 22; k++) mb_cone(&b, -2.1f + k * 0.2f, 0, 0.06f, 0.05f, 0.1f, 0x9A9A9A, 3);
+    M_SPIKES = done(&b); }
 }

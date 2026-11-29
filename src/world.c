@@ -84,10 +84,10 @@ const char *world_street_at(float x, float z) {
 #define MAX_BOX 56
 typedef struct { float x0, z0, x1, z1, h; } Box;
 enum { SL_FREE, SL_QUEUED, SL_BUILDING, SL_READY, SL_LIVE };
-typedef struct { int cx, cz, state, nbox; MeshB mb, mbd; Model model, detail; Box box[MAX_BOX]; } Slot;
+typedef struct { int cx, cz, state, nbox; MeshB mb, mbd, mbn; Model model, detail, night; Box box[MAX_BOX]; } Slot;
 /* small details (windows, signs, text, lane paint, parked cars) go in a second mesh that is only
    drawn up close: the worker thread is the only one building meshes, so a plain pointer will do */
-static MeshB *DET;
+static MeshB *DET, *NIGHT;   /* NIGHT: windows that light up after dark, drawn after the darkening */
 #define NSLOT 100
 static Slot slots[NSLOT];
 
@@ -140,6 +140,9 @@ static void window_row(MeshB *b_unused, int face, float plane, float a0, float a
     float c = a0 + step * (k + 0.5f);
     if (frame) mb_panel(DET, face, plane + off, c - 0.68f, c + 0.68f, y - 0.1f, y + h + 0.1f, 0xF4F2EC);
     mb_panel(DET, face, plane + off * 2, c - 0.55f, c + 0.55f, y, y + h, pane);
+    uint32_t hh = (uint32_t)(int)(c * 7.3f + y * 13.1f + plane * 3.7f) * 2654435761u;
+    if ((hh >> 24) % 100 < 38)   /* about a third of the windows have the lights on */
+      mb_panel(NIGHT, face, plane + off * 3, c - 0.55f, c + 0.55f, y, y + h, (hh >> 8) % 3 ? 0xFFD98C : 0xC8D8FF);
   }
 }
 
@@ -398,8 +401,8 @@ static void gen_chunk(Slot *s) {
   int cx = s->cx, cz = s->cz, k = world_kind(cx, cz), i;
   float x0 = cx * CHUNK, z0 = cz * CHUNK;
   Rng r; r.s = hash2(cx * 7 + 3, cz * 13 + 5) | 1;
-  b->n = 0; s->mbd.n = 0; s->nbox = 0;
-  DET = &s->mbd;
+  b->n = 0; s->mbd.n = 0; s->mbn.n = 0; s->nbox = 0;
+  DET = &s->mbd; NIGHT = &s->mbn;
   int ns = world_ns(cx, cz), ew = world_ew(cx, cz);
   int sq = ns || ew || world_ns(cx, cz - 1) || world_ew(cx - 1, cz);
   int town = world_town(cx, cz) || (cz == WATER_Z && ew);
@@ -509,7 +512,7 @@ void world_shutdown(void) {
   int i;
   pthread_mutex_lock(&mx); running = 0; pthread_cond_broadcast(&cv_job); pthread_mutex_unlock(&mx);
   pthread_join(worker, NULL);
-  for (i = 0; i < NSLOT; i++) { mb_free(&slots[i].mb); mb_free(&slots[i].mbd); if (slots[i].state == SL_LIVE) { model_free(&slots[i].model); model_free(&slots[i].detail); } }
+  for (i = 0; i < NSLOT; i++) { mb_free(&slots[i].mb); mb_free(&slots[i].mbd); mb_free(&slots[i].mbn); if (slots[i].state == SL_LIVE) { model_free(&slots[i].model); model_free(&slots[i].detail); model_free(&slots[i].night); } }
 }
 
 static Slot *find(int cx, int cz) {
@@ -523,8 +526,10 @@ static void upload_ready(int max) {   /* call with the lock held */
   for (i = 0; i < NSLOT && n < max; i++) if (slots[i].state == SL_READY) {
     slots[i].model = model_upload(&slots[i].mb);
     slots[i].detail = model_upload(&slots[i].mbd);
+    slots[i].night = model_upload(&slots[i].mbn);
     mb_free(&slots[i].mb);              /* the GPU has its copy now */
     mb_free(&slots[i].mbd);
+    mb_free(&slots[i].mbn);
     slots[i].state = SL_LIVE;
     n++;
   }
@@ -538,8 +543,8 @@ void world_update(float px, float pz) {
     Slot *s = &slots[i];
     if (s->state == SL_FREE || s->state == SL_BUILDING) continue;
     if (abs(s->cx - pcx) > VIEW_R + 1 || abs(s->cz - pcz) > VIEW_R + 1) {   /* one chunk of slack */
-      if (s->state == SL_LIVE) { model_free(&s->model); model_free(&s->detail); }
-      if (s->state == SL_READY) { mb_free(&s->mb); mb_free(&s->mbd); }
+      if (s->state == SL_LIVE) { model_free(&s->model); model_free(&s->detail); model_free(&s->night); }
+      if (s->state == SL_READY) { mb_free(&s->mb); mb_free(&s->mbd); mb_free(&s->mbn); }
       s->state = SL_FREE;
     }
   }
@@ -594,6 +599,21 @@ void world_draw(M4 view, V3 eye, float yaw, float hfov) {
     }
     model_draw(&s->model);
     if (d < G.detail_dist) model_draw(&s->detail);
+  }
+}
+
+/* lit windows: drawn after the night darkening so they glow */
+void world_draw_night(M4 view, V3 eye, float yaw, float hfov) {
+  int i;
+  glMatrixMode(GL_MODELVIEW);
+  glLoadMatrixf(view.m);
+  for (i = 0; i < NSLOT; i++) {
+    Slot *s = &slots[i];
+    if (s->state != SL_LIVE || !s->night.n) continue;
+    float dx = s->cx * CHUNK + 32 - eye.x, dz = s->cz * CHUNK + 32 - eye.z, d = sqrtf(dx * dx + dz * dz);
+    if (d > G.fog_end + 46) continue;
+    if (d > 60 && fabsf(wrapa(yaw_to(dx, dz) - yaw)) > hfov * 0.5f + asinf(46.0f / d) + 0.05f) continue;
+    model_draw(&s->night);
   }
 }
 

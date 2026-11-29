@@ -85,6 +85,7 @@ static void ped_move(Ped *pd, float tx, float tz, float spd, float dt) {
   if (d < 0.01f) return;
   float s = spd * dt; if (s > d) s = d;
   pd->p.x += dx / d * s; pd->p.z += dz / d * s;
+  pd->anim += s * 2.6f; pd->moving = fminf(1, spd / 4.0f + 0.35f);
   float want = yaw_to(dx, dz);
   pd->yaw += wrapa(want - pd->yaw) * clampf(dt * 8, 0, 1);
 }
@@ -116,6 +117,7 @@ static void ped_update(Ped *pd, int idx, float dt) {
   float pdist = dist2d(pd->p.x, pd->p.z, G.pl.p.x, G.pl.p.z);
   Person *p = &PERS[pd->person];
   pd->timer += dt;
+  pd->moving = approach(pd->moving, 0, dt * 3);
   switch (pd->state) {
   case PS_WALK: {
     float tx, tz;
@@ -336,7 +338,7 @@ static void car_drive(Car *c, int idx, float dt, float speed_mul) {
   if (wait) ts = fminf(ts, fmaxf(0, (d - 4.6f) * 1.4f));
   /* keep a gap to whatever is ahead: other cars, the patrol car, the officer, people */
   float fx = fwdx(c->yaw), fz = fwdz(c->yaw), rx = -fz, rz = fx;
-  int k;
+  int k, dodge = 0;
   for (k = -2; k < MAX_CARS + MAX_PEDS; k++) {
     float ox, oz, w = 2.2f;
     if (k == -2) { if (G.pl.in_car) continue; ox = G.pl.p.x; oz = G.pl.p.z; w = 1.2f; }
@@ -344,8 +346,13 @@ static void car_drive(Car *c, int idx, float dt, float speed_mul) {
     else if (k < MAX_CARS) { if (k == idx || !G.cars[k].active) continue; ox = G.cars[k].p.x; oz = G.cars[k].p.z; }
     else { const Ped *q = &G.peds[k - MAX_CARS]; if (!q->active) continue; ox = q->p.x; oz = q->p.z; w = 1.4f; }
     float ax = ox - c->p.x, az = oz - c->p.z, along = ax * fx + az * fz, lat = fabsf(ax * rx + az * rz);
-    if (along > 0 && along < 16 && lat < w) ts = fminf(ts, fmaxf(0, (along - 6.5f) * 1.2f));
+    if (along > 0 && along < 16 && lat < w) {
+      if (speed_mul > 1.0f && along > 4.5f) dodge = 1;   /* running from the police: go round it */
+      else ts = fminf(ts, fmaxf(0, (along - 6.5f) * 1.2f));
+    }
   }
+  if (dodge) c->yaw += 1.1f * dt;                            /* swerve into the other lane */
+  if (c->flat) { ts = fminf(ts, 4.0f); c->yaw += sinf(G.time * 9 + idx) * 0.5f * dt; }
   c->speed = approach(c->speed, ts, (ts > c->speed ? 2.6f : 8.0f) * dt);
   c->p.x += fx * c->speed * dt; c->p.z += fz * c->speed * dt;
 }
@@ -504,8 +511,21 @@ static void car_update(Car *c, int idx, float dt) {
     c->speed = 0;
     if (c->kind) service_on_scene(idx, dt);
     break;
+  case CS_SPIN:   /* PIT: spins round and slides to a stop */
+    c->spin_t += dt;
+    c->yaw += dt * 3.2f * fmaxf(0, 1.2f - c->spin_t);
+    c->speed = approach(c->speed, 0, 9 * dt);
+    c->p.x += fx * c->speed * dt; c->p.z += fz * c->speed * dt;
+    world_collide(&c->p.x, &c->p.z, 1.0f, 0.3f);
+    if (c->spin_t > 1.6f) { c->state = CS_STOPPED; c->speed = 0; }
+    break;
   case CS_FLEE:
-    car_drive(c, idx, dt, 1.55f);
+    car_drive(c, idx, dt, c->flat ? 1.0f : 1.55f);
+    if (G.spike.active && !c->flat && dist2d(c->p.x, c->p.z, G.spike.x, G.spike.z) < 2.6f) {
+      c->flat = 1; c->pull_t = 0;
+      radio_say("Spikes hit! Suspect vehicle has flat tyres.");
+    }
+    if (c->flat) { c->pull_t += dt * 0.25f; }
     if (pdist < 3.6f || (pdist < 22 && c->speed < 2)) c->pull_t += dt * (pdist < 3.6f ? 4 : 1);
     if (c->pull_t > 6) {
       c->state = CS_PULLING; c->pull_t = 0;
@@ -539,7 +559,7 @@ void actors_update(float dt) {
     Car *c = &G.cars[i];
     if (!c->active) continue;
     car_update(c, i, dt);
-    int keep = (c->kind && c->svc_state != SVS_LEAVING) || c->callout || c->state == CS_STOPPED || c->state == CS_PULLING || c->state == CS_FLEE;
+    int keep = c->state == CS_SPIN || (c->kind && c->svc_state != SVS_LEAVING) || c->callout || c->state == CS_STOPPED || c->state == CS_PULLING || c->state == CS_FLEE;
     if (c->active && !keep && dist2d(c->p.x, c->p.z, px, pz) > 200) car_free(c);
     if (c->active && c->state == CS_PARKED && dist2d(c->p.x, c->p.z, px, pz) > 160) car_free(c);
   }
@@ -564,6 +584,7 @@ void actors_update(float dt) {
       if (d < 0.55f && d > 1e-4f) { float m = (0.55f - d) * 0.5f / d; q->p.x += dx * m; q->p.z += dz * m; pd->p.x -= dx * m; pd->p.z -= dz * m; }
     }
   }
+  if (G.spike.active && (G.spike.t -= dt) <= 0) G.spike.active = 0;
   spawn_t -= dt;
   if (spawn_t <= 0) {
     int np = 0, nc = 0;
@@ -578,6 +599,7 @@ void actors_update(float dt) {
 void actors_draw(M4 view) {
   int i;
   glMatrixMode(GL_MODELVIEW);
+  if (G.spike.active) { M4 sm = m4_mul(view, m4_mul(m4_trans(G.spike.x, 0.02f, G.spike.z), m4_roty(G.spike.yaw))); glLoadMatrixf(sm.m); model_draw(&M_SPIKES); }
   for (i = 0; i < MAX_PEDS; i++) {
     Ped *pd = &G.peds[i];
     if (!pd->active || dist2d(pd->p.x, pd->p.z, G.eye.x, G.eye.z) > G.fog_end) continue;
@@ -585,8 +607,20 @@ void actors_draw(M4 view) {
     if (pd->state == PS_FLEE) m = m4_mul(m, m4_rotx(-0.25f));             /* leaning into a run */
     if (pd->state == PS_DOWN) m = m4_mul(m4_mul(m, m4_trans(0, 0.12f, 0)), m4_rotx(-1.45f)); /* knocked over */
     if (pd->state == PS_CUFFED || pd->state == PS_ESCORT) m = m4_mul(m, m4_rotx(-0.12f));
-    glLoadMatrixf(m.m);
-    model_draw(pd->officer ? &M_OFFICER : &M_PED[pd->variant]);
+    float dist = dist2d(pd->p.x, pd->p.z, G.eye.x, G.eye.z);
+    if (dist > 40 || pd->state == PS_DOWN) { glLoadMatrixf(m.m); model_draw(pd->officer ? &M_OFFICER : &M_PED[pd->variant]); continue; }
+    /* close by: swing the legs and arms */
+    const PedParts *pp = pd->officer ? &OFFICER_PARTS : &PED_PARTS[pd->variant];
+    float sw = sinf(pd->anim) * 0.6f * pd->moving, arm = -sw * 0.8f;
+    float armr = arm, arml = -arm;
+    if (pd->state == PS_CUFFED || pd->state == PS_ESCORT) { arml = armr = 0.45f; }   /* hands behind the back */
+    float rot[5] = {0, sw, -sw, arml, armr}, piv[5] = {0, 0.86f, 0.86f, 1.42f, 1.42f};
+    int k;
+    for (k = 0; k < 5; k++) {
+      M4 pm = k ? m4_mul(m, m4_mul(m4_trans(0, piv[k], 0), m4_mul(m4_rotx(rot[k]), m4_trans(0, -piv[k], 0)))) : m;
+      glLoadMatrixf(pm.m);
+      model_draw(&pp->part[k]);
+    }
   }
   for (i = 0; i < MAX_CARS; i++) {
     Car *c = &G.cars[i];
@@ -603,4 +637,25 @@ void actors_draw(M4 view) {
     else if (c->kind == SV_TOW) model_draw(&M_TOW);
     else model_draw(&M_CAR[c->color]);
   }
+}
+
+int pursuit_car(void) { int i; for (i = 0; i < MAX_CARS; i++) if (G.cars[i].active && G.cars[i].state == CS_FLEE) return i; return -1; }
+
+/* a unit lays a spike strip across the lane the fleeing car will come down */
+void spikes_deploy(void) {
+  int i = pursuit_car();
+  if (i < 0) { radio_say("Dispatch: no pursuit in progress."); return; }
+  Car *c = &G.cars[i];
+  int d = c->phase == 1 ? c->nd : c->d, ix = c->ix + (c->phase == 1 ? DIRX[d] : 0), iz = c->iz + (c->phase == 1 ? DIRZ[d] : 0);
+  G.spike.active = 1; G.spike.t = 90;
+  G.spike.x = icx(ix) - DIRX[d] * 10 + lane_x(d); G.spike.z = icz(iz) - DIRZ[d] * 10 + lane_z(d);
+  G.spike.yaw = yaw_to((float)DIRX[d], (float)DIRZ[d]);
+  radio_say("Dispatch: spikes going down at %s.", world_street_at(G.spike.x, G.spike.z));
+}
+
+void car_pit(int i) {
+  Car *c = &G.cars[i];
+  if (c->state != CS_FLEE) return;
+  c->state = CS_SPIN; c->spin_t = 0;
+  radio_say("Unit 31-14: PIT done, vehicle stopped on %s.", world_street_at(c->p.x, c->p.z));
 }

@@ -27,7 +27,6 @@ void game_init(const char *data_dir) {
   hud_init();
   models_init();
   records_init();
-  records_load(data_dir);
 #ifdef PLATFORM_VITA
   voice_init("app0:voice");
 #else
@@ -39,6 +38,7 @@ void game_init(const char *data_dir) {
   G.pl.p = v3(42.0f, 0, 26.5f); G.pl.yaw = -0.35f; G.pl.stamina = 1;
   G.pl.escort = G.pl.custody = -1;
   G.check_person = G.card_person = -1;
+  records_load(data_dir);          /* records, cases and the saved shift (clock, weather, positions) */
   G.callout_timer = 25;
   G.mode = MODE_LOADING;
   G.quality = 2; G.fps = 30; G.fog_end = FOG_END; G.detail_dist = 95;
@@ -199,6 +199,7 @@ void game_render(void) {
   ui_draw_viewmodel();
   glDepthRange(0.01, 1.0);
   env_draw_darken();                 /* night: darken everything drawn so far */
+  if (env_ambient() < 0.62f) world_draw_night(G.view, eye, yaw, G.hfov);   /* lit windows */
   env_draw_lights(G.view);           /* then add lamps, headlights and blue lights */
   env_draw_precip(G.view);
   ui_pass = 1;                       /* screens are lit from inside: drawn after the darkening */

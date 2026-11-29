@@ -27,7 +27,7 @@ set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -O2 -std=gnu99 -Wall -ffast-math -fno-strict
 add_executable(${PROJECT_NAME}
   ${ROOT}/src/mesh.c ${ROOT}/src/world.c ${ROOT}/src/hud.c ${ROOT}/src/models.c ${ROOT}/src/records.c
   ${ROOT}/src/actors.c ${ROOT}/src/gesture.c ${ROOT}/src/audio.c ${ROOT}/src/player.c ${ROOT}/src/ui.c
-  ${ROOT}/src/game.c ${ROOT}/src/env.c ${ROOT}/src/main_vita.c)
+  ${ROOT}/src/game.c ${ROOT}/src/env.c ${ROOT}/src/voice.c ${ROOT}/src/main_vita.c)
 target_include_directories(${PROJECT_NAME} PRIVATE ${ROOT}/src)
 target_compile_definitions(${PROJECT_NAME} PRIVATE PLATFORM_VITA=1)
 target_link_libraries(${PROJECT_NAME}
@@ -43,6 +43,13 @@ vita_create_self(eboot.bin ${PROJECT_NAME} UNSAFE)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 execute_process(COMMAND ${Python3_EXECUTABLE} ${ROOT}/tools/make_icons.py ${CMAKE_CURRENT_BINARY_DIR}/sce_sys)
 set(S ${CMAKE_CURRENT_BINARY_DIR}/sce_sys)
+# voice clips (voice/v00.raw ...), packed as app0:voice/ when they are in the repo
+file(GLOB VOICE_CLIPS ${ROOT}/voice/*.raw)
+set(VOICE_FILES "")
+foreach(v ${VOICE_CLIPS})
+  get_filename_component(n ${v} NAME)
+  list(APPEND VOICE_FILES FILE ${v} voice/${n})
+endforeach()
 vita_create_vpk(${PROJECT_NAME}.vpk ${VITA_TITLEID} eboot.bin
   VERSION ${VITA_VERSION}
   NAME ${VITA_APP_NAME}
@@ -50,4 +57,5 @@ vita_create_vpk(${PROJECT_NAME}.vpk ${VITA_TITLEID} eboot.bin
   FILE ${S}/livearea/contents/bg.png sce_sys/livearea/contents/bg.png
   FILE ${S}/livearea/contents/startup.png sce_sys/livearea/contents/startup.png
   FILE ${S}/livearea/contents/template.xml sce_sys/livearea/contents/template.xml
+  ${VOICE_FILES}
 )

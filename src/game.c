@@ -28,6 +28,11 @@ void game_init(const char *data_dir) {
   models_init();
   records_init();
   records_load(data_dir);
+#ifdef PLATFORM_VITA
+  voice_init("app0:voice");
+#else
+  voice_init("voice");
+#endif
   world_init();
   actors_init();
   G.pc.p = v3(45.75f, 0, 22.0f); G.pc.yaw = 0; G.pc.veh = -1;
@@ -46,9 +51,11 @@ static void name_check_answer(void) {
   if (p->warrant >= 0) {
     p->evid |= 1 << CH_WARRANT | 1 << p->warrant;
     radio_say("Dispatch: %s, %s is WANTED, %s. Arrest.", p->last, p->first, CHARGES[p->warrant].name);
+    voice_play(V_WANTED, 0, 0);
   } else {
     if (p->licence == LIC_SUSPENDED || p->licence == LIC_NONE) p->evid |= (p->truth & (1 << CH_NOLICENCE));
     radio_say("Dispatch: %s, no warrants. Licence %s.", p->last, licence_text(p->licence));
+    voice_play(V_NOWARRANT, 0, 0);
   }
   G.check_person = -1;
 }

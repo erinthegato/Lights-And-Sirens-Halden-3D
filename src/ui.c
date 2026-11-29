@@ -109,6 +109,7 @@ void notebook_open_ped(int i) {
   ped_turn_to_player(pd);
   nb_note("Stopped on %s", world_street_at(pd->p.x, pd->p.z));
   if (pd->callout && G.co.state >= 2) nb_note("Matches the caller's description");
+  voice_play(C_PROBLEM, pd->p.x, pd->p.z);
   nb_options();
 }
 
@@ -122,6 +123,7 @@ void notebook_open_driver(int c) {
   v->known = 1;
   if (v->clocked) nb_note("Radar: %d km/h", v->clocked);
   if (PERS[car->driver].drunk) nb_note("Smell of alcohol");
+  voice_play(C_PROBLEM, car->p.x, car->p.z);
   nb_options();
 }
 
@@ -133,7 +135,7 @@ static void evidence_from_items(Person *p) {
 }
 
 static void call_done(int ped_or_car_callout) {
-  if (ped_or_car_callout && G.co.state) { G.co.state = 0; G.callout_timer = 40; radio_say("Dispatch: copy, call closed. Thanks."); }
+  if (ped_or_car_callout && G.co.state) { G.co.state = 0; G.callout_timer = 40; radio_say("Dispatch: copy, call closed. Thanks."); voice_play(V_CLOSED, 0, 0); }
 }
 
 static void nb_do(int opt) {
@@ -146,10 +148,12 @@ static void nb_do(int opt) {
     G.card_person = pi; G.card_t = 7;
     nb_note("ID: %s, %d", person_name(pi), p->age);
     if (nb->kind == 1) { VEH[G.cars[nb->target].veh].known = 1; if (p->licence == LIC_NONE) nb_note("No licence to show"); }
-    if (G.pl.in_car == 0) { G.check_person = pi; G.check_t = 3.0f; radio_say("Unit 31-14: name check, %s, %s.", p->last, p->first); }
+    voice_play(C_ID, G.pl.p.x, G.pl.p.z);
+    if (G.pl.in_car == 0) { G.check_person = pi; G.check_t = 3.0f; radio_say("Unit 31-14: name check, %s, %s.", p->last, p->first); voice_play(V_NAMECHECK, 0, 0); }
     break;
   case OPT_SEARCH:
     p->searched = 1; p->found = p->items;
+    voice_play(p->items ? C_DIDNT : C_SEARCH, G.pl.p.x, G.pl.p.z);
     if (!p->items) nb_note("Search: nothing found");
     else {
       char t[40] = "Found:";
@@ -180,6 +184,7 @@ static void nb_do(int opt) {
     pd->state = PS_CUFFED; pd->timer = 0; G.pl.escort = nb->target; p->held = 1;
     nb->open = 0;
     radio_say("Unit 31-14: one under arrest on %s.", world_street_at(pd->p.x, pd->p.z));
+    voice_play(C_ANGRY, pd->p.x, pd->p.z);
     return;
   }
   case OPT_ORDER_OUT: {
@@ -197,6 +202,7 @@ static void nb_do(int opt) {
     Car *c = &G.cars[nb->target];
     nb->open = 0;
     int co = c->callout; c->callout = 0;
+    voice_play(C_THANKS, c->p.x, c->p.z);
     car_resume(nb->target);
     call_done(co);
     return;
@@ -213,6 +219,7 @@ static void nb_do(int opt) {
       if (pd->active) pd->state = PS_WALK;
     }
     int co = pd->callout; pd->callout = 0;
+    voice_play(C_THANKS, pd->p.x, pd->p.z);
     call_done(co);
     return;
   }
@@ -367,7 +374,7 @@ static void radio_do(int o) {
   case R_CALL:
     if (G.co.state == 1) callout_accept();
     else if (G.co.state == 0) { radio_say("Unit 31-14: available for calls."); G.callout_timer = 5; }
-    else { radio_say("Unit 31-14: code 4, clearing the call."); G.co.state = 0; G.callout_timer = 60; }
+    else { radio_say("Unit 31-14: code 4, clearing the call."); G.co.state = 0; G.callout_timer = 60; voice_play(V_CLOSED, 0, 0); }
     break;
   case R_BACKUP: service_call(SV_BACKUP); break;
   case R_STANDDOWN: service_dismiss(SV_BACKUP); break;
@@ -845,6 +852,7 @@ void callout_offer(void) {
     snprintf(co->text, sizeof co->text, "%s", CO_TEXT[co->type]);
     snprintf(co->where, sizeof co->where, "%s", world_street_at(x, z));
     radio_say("Dispatch to 31-14: %s, %s. Respond?", co->text, co->where);
+    voice_play(V_NEWCALL, 0, 0);
     return;
   }
 }
@@ -853,6 +861,7 @@ void callout_accept(void) {
   Callout *co = &G.co;
   if (co->state != 1) return;
   co->state = 2; co->t = 0;
+  voice_play(V_ENROUTE, 0, 0);
   if (co->type <= CO_SUSPICIOUS) {
     int pi = person_new(2);
     Person *p = &PERS[pi];

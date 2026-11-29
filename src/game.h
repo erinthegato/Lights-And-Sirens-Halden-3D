@@ -189,6 +189,16 @@ void audio_chirp(void);
 void audio_horn(int on);
 void audio_set_rain(float amount);
 
+/* ---------------- voice lines (voice.c) ---------------- */
+enum { V_NEWCALL, V_ENROUTE, V_NAMECHECK, V_WANTED, V_NOWARRANT, V_BACKUP, V_TRANSPORT, V_TOW, V_PURSUIT, V_FOOT,
+       V_CLOSED, V_COURT,                                                     /* dispatcher, over the radio */
+       V_CIV_FIRST, C_PROBLEM = V_CIV_FIRST, C_ID, C_DIDNT, C_SEARCH, C_THANKS, C_ANGRY, C_GETAWAY,
+       V_COUNT };
+void voice_init(const char *dir);
+void voice_play(int id, float x, float z);
+void voice_mix(int16_t *out, int frames, int rate);
+int voice_loaded(void);
+
 /* ---------------- time of day and weather (env.c) ---------------- */
 float env_hours(void);
 float env_ambient(void);

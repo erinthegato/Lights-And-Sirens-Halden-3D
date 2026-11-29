@@ -196,6 +196,7 @@ void court_update(float now) {
     else { c->status = CASE_ACQUITTED; G.reputation -= 4; }
     p->held = 0;
     for (k = 0; k < ncases; k++) if (CASES[k].person == c->person && CASES[k].status == CASE_PENDING) p->held = 1;
+    voice_play(V_COURT, 0, 0);
     if (c->status == CASE_CONVICTED) {
       if (c->days) radio_say("Court: case %d, %s guilty. %d days, %d kr.", c->number, p->last, c->days, c->fine);
       else radio_say("Court: case %d, %s guilty. Fine %d kr.", c->number, p->last, c->fine);

@@ -36,7 +36,7 @@ The only flat things on screen are a tiny aiming dot, the pause/controls page an
 
 Resting your fingers on the rear pad does nothing: only short taps and quick swipes count.
 
-## What you can do (v0.1)
+## What you can do
 
 - **Patrol** a streamed open world: houses, flats, shops, park, church, the police station, harbour, forests and fields.
 - **Stop people**: ask for ID, the radio name check (warrants, licence status), search (stolen goods, drugs, knives,
@@ -49,7 +49,22 @@ Resting your fingers on the rear pad does nothing: only short taps and quick swi
   person has a hidden truth; the court weighs each charge on whether it really happened and whether you had
   evidence. Results: guilty (fine / days), not guilty, dropped, or a complaint against you if you charged an
   innocent person. Guilty pleas get a third off. Your standing goes up or down.
+- **Radio requests** (rear swipe up on foot, d-pad down in the car): backup unit (an officer who chases and
+  catches runners), prisoner transport van (hand the prisoner over, then book them from any MDT) and a tow
+  truck (parked cars go to the impound lot).
+- **Halden landmarks**: the Tista river with bridges on every crossing road, and Fredriksten fortress on its hill.
+- **Day and night** (1 real minute = 12 game minutes, shift starts 08:00) with street lamps, headlights and
+  glowing blue lights; **weather**: clear, cloudy, rain, snow.
+- **Voice lines** recorded with ElevenLabs: dispatch over the radio (radio-filtered) and people you stop.
+- Traffic gives way at junctions (to the right, as in Norway); hitting people with the car costs you;
+  runners flee along the streets.
 - Records and court cases are saved in `ux0:data/LASH3D/`.
+- Hidden stats (FPS, quality, chunks): hold L + R and press START. Quality drops automatically if the Vita
+  can't keep 27 fps.
+
+### Voice clips
+Put the two ElevenLabs takes through `tools/split_voice.py dispatch.mp3 civilian.mp3 voice/` (needs ffmpeg).
+It writes `voice/v00.raw ...`; the Vita build packs whatever is in `voice/`.
 
 ## How it stays fast on the Vita
 
@@ -80,7 +95,9 @@ src/models.c   people, cars, the patrol car and cockpit, items in hand
 src/actors.c   pedestrians and traffic AI, pull-overs, pursuits
 src/player.c   on foot and driving, buttons and rear-touch gestures
 src/gesture.c  rear touchpad tap / swipe detection
-src/ui.c       notebook, ID card, radio, radar, phone, MDT, booking, callouts
+src/ui.c       notebook, ID card, radio + radio menu, radar, phone, MDT, booking, callouts
+src/env.c      day/night, lamps, headlights, blue light glow, rain and snow
+src/voice.c    voice clip playback (radio filter for dispatch)
 src/records.c  people, vehicles, charges, reports, court
 src/audio.c    siren, horn, engine, radio chirp, breathing
 src/main_vita.c / main_pc.c   platforms;  tests/headless.c   the scripted test

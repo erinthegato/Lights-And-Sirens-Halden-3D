@@ -62,4 +62,5 @@ void game_audio_mix(int16_t *out, int frames, int rate) {
     s = clampf(s, -1, 1);
     out[i * 2] = out[i * 2 + 1] = (int16_t)(s * 26000);
   }
+  voice_mix(out, frames, rate);
 }

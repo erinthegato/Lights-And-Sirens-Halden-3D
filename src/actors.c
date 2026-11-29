@@ -132,6 +132,8 @@ static void ped_update(Ped *pd, int idx, float dt) {
       p->truth |= 1 << CH_FLEEING; p->evid |= 1 << CH_FLEEING;
       if (G.nb.open && G.nb.kind == 0 && G.nb.target == idx) G.nb.open = 0;
       radio_say("Suspect fleeing on foot from %s!", world_street_at(pd->p.x, pd->p.z));
+      voice_play(C_GETAWAY, pd->p.x, pd->p.z);
+      voice_play(V_FOOT, 0, 0);
       ped_start_flee(pd);
     }
     if (pdist > 14) { pd->state = PS_WALK; pd->timer = 0; }
@@ -404,6 +406,7 @@ int service_call(int kind) {
   c->kind = kind; c->svc_state = SVS_DRIVING; c->dest_x = dx; c->dest_z = dz; c->svc_t = 0;
   c->cruise = kind == SV_BACKUP ? 16 : 13; c->weave = 0; c->lights = kind == SV_BACKUP;
   radio_say("Dispatch: %s on the way to %s.", UNIT_NAME[kind], world_street_at(dx, dz));
+  voice_play(kind == SV_BACKUP ? V_BACKUP : kind == SV_VAN ? V_TRANSPORT : V_TOW, 0, 0);
   return 1;
 }
 
@@ -477,6 +480,7 @@ static void car_update(Car *c, int idx, float dt) {
         if (car_flees(c)) {
           c->state = CS_FLEE; PERS[c->driver].truth |= 1 << CH_FLEEING; PERS[c->driver].evid |= 1 << CH_FLEEING;
           radio_say("Vehicle failing to stop on %s! Pursuit.", world_street_at(c->p.x, c->p.z));
+          voice_play(V_PURSUIT, 0, 0);
         } else {
           c->state = CS_PULLING;
           c->tx = c->p.x + fx * 18 + (-fz) * 1.7f; c->tz = c->p.z + fz * 18 + fx * 1.7f;

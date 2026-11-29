@@ -211,6 +211,7 @@ static void nb_do(int opt) {
   }
   if (opt == OPT_CLOSE) { nb->open = 0; return; }
   int pi = nb_person();
+  if (pi < 0) return;
   Person *p = &PERS[pi];
   if (opt >= OPT_Q_GOING && opt <= OPT_Q_SAW) { nb_answer(opt); return; }
   switch (opt) {

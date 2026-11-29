@@ -33,7 +33,7 @@ static void shot(const char *name) {
   fclose(f);
 }
 
-static void frames(int n) { int i; for (i = 0; i < n; i++) { game_frame(&in, 1.0f / 30); } }
+static void frames(int n) { int i; for (i = 0; i < n; i++) { game_frame(&in, 1.0f / 30); world_flush(); } }   /* same result on any machine */
 static void press(unsigned b) { in.buttons |= b; frames(1); in.buttons &= ~b; frames(1); }
 static void back_tap(int fingers) {
   int i;

@@ -140,6 +140,12 @@ static void on_foot(const Input *in, float dt, int gest) {
   world_collide(&pl->p.x, &pl->p.z, 0.35f, 0.1f);
   push_from_car(&pl->p.x, &pl->p.z, 0.35f, G.pc.p.x, G.pc.p.z, G.pc.yaw);
   int i;
+  for (i = 0; i < MAX_PEDS; i++) {
+    Ped *pd = &G.peds[i];
+    if (!pd->active || i == pl->escort || pd->state == PS_DOWN) continue;
+    float dx = pl->p.x - pd->p.x, dz = pl->p.z - pd->p.z, d = sqrtf(dx * dx + dz * dz);
+    if (d < 0.6f && d > 1e-4f) { pl->p.x = pd->p.x + dx / d * 0.6f; pl->p.z = pd->p.z + dz / d * 0.6f; }
+  }
   for (i = 0; i < MAX_CARS; i++) if (G.cars[i].active) push_from_car(&pl->p.x, &pl->p.z, 0.35f, G.cars[i].p.x, G.cars[i].p.z, G.cars[i].yaw);
   pl->speed_now = sqrtf(vx * vx + vz * vz) * mag;
   pl->bob += pl->speed_now * dt * 2.1f;
@@ -218,6 +224,22 @@ static void in_car(const Input *in, float dt, int gest) {
     if (!c->active) continue;
     float dx = pc->p.x - c->p.x, dz = pc->p.z - c->p.z, d = sqrtf(dx * dx + dz * dz);
     if (d < 2.6f && d > 1e-3f) { pc->p.x = c->p.x + dx / d * 2.6f; pc->p.z = c->p.z + dz / d * 2.6f; hit = 1; }
+  }
+  for (k = 0; k < MAX_PEDS; k++) {
+    Ped *pd = &G.peds[k];
+    if (!pd->active || pd->state == PS_DOWN) continue;
+    int j;
+    for (j = -1; j <= 1; j++) {
+      float ox = pc->p.x + fx * 1.4f * j, oz = pc->p.z + fz * 1.4f * j;
+      if (dist2d(ox, oz, pd->p.x, pd->p.z) > 1.25f) continue;
+      if (fabsf(pc->speed) > 2.5f) {
+        ped_knock(k, pc->p.x, pc->p.z);
+        G.reputation -= 10; G.complaints++;
+        pc->speed *= 0.5f; G.cam_shake = 0.5f;
+        radio_say("Dispatch: 31-14, a pedestrian was hit by your car. Ambulance sent. Drive carefully.");
+      }
+      break;
+    }
   }
   if (hit && fabsf(pc->speed) > 3) { G.cam_shake = fminf(0.6f, fabsf(pc->speed) * 0.03f); pc->speed *= 0.45f; }
 

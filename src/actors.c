@@ -88,6 +88,29 @@ static void ped_move(Ped *pd, float tx, float tz, float spd, float dt) {
   pd->yaw += wrapa(want - pd->yaw) * clampf(dt * 8, 0, 1);
 }
 
+void ped_start_flee(Ped *pd) {
+  /* the nearest street corner that is away from the officer */
+  int ix = (int)floorf((pd->p.x - 6) / CHUNK + 0.5f), iz = (int)floorf((pd->p.z - 6) / CHUNK + 0.5f), k;
+  float best = -1e9f; int bx = ix, bz = iz;
+  for (k = 0; k < 4; k++) {
+    int nx = ix + (k & 1), nz = iz + (k >> 1);
+    float sc = dist2d(icx(nx), icz(nz), G.pl.p.x, G.pl.p.z) - dist2d(icx(nx), icz(nz), pd->p.x, pd->p.z) * 0.8f;
+    if (sc > best) { best = sc; bx = nx; bz = nz; }
+  }
+  pd->fx = bx; pd->fz = bz; pd->fdir = 0;
+  if (pd->side < 0.3f && pd->side > -0.3f) pd->side = pd->side < 0 ? -0.6f : 0.6f;
+}
+
+void ped_knock(int i, float from_x, float from_z) {
+  Ped *pd = &G.peds[i];
+  if (pd->state == PS_DOWN || pd->state == PS_CUFFED || pd->state == PS_ESCORT) return;
+  pd->before_down = pd->state;
+  pd->state = PS_DOWN; pd->timer = 0;
+  pd->yaw = yaw_to(from_x - pd->p.x, from_z - pd->p.z);
+  if (G.pl.escort == i) G.pl.escort = -1;
+  if (G.nb.open && G.nb.kind == 0 && G.nb.target == i) G.nb.open = 0;
+}
+
 static void ped_update(Ped *pd, int idx, float dt) {
   float pdist = dist2d(pd->p.x, pd->p.z, G.pl.p.x, G.pl.p.z);
   Person *p = &PERS[pd->person];
@@ -108,19 +131,29 @@ static void ped_update(Ped *pd, int idx, float dt) {
       p->truth |= 1 << CH_FLEEING; p->evid |= 1 << CH_FLEEING;
       if (G.nb.open && G.nb.kind == 0 && G.nb.target == idx) G.nb.open = 0;
       radio_say("Suspect fleeing on foot from %s!", world_street_at(pd->p.x, pd->p.z));
-      pd->yaw = yaw_to(pd->p.x - G.pl.p.x, pd->p.z - G.pl.p.z);
+      ped_start_flee(pd);
     }
     if (pdist > 14) { pd->state = PS_WALK; pd->timer = 0; }
     break;
   case PS_FLEE: {
-    float away = yaw_to(pd->p.x - G.pl.p.x, pd->p.z - G.pl.p.z);
-    pd->yaw += wrapa(away - pd->yaw) * clampf(dt * 1.5f, 0, 1);
-    float spd = pd->timer < 14 ? 5.0f : 3.6f;    /* suspects get tired too */
-    float ox = pd->p.x, oz = pd->p.z;
-    pd->p.x += fwdx(pd->yaw) * spd * dt; pd->p.z += fwdz(pd->yaw) * spd * dt;
-    if (world_collide(&pd->p.x, &pd->p.z, 0.35f, 0.1f)) {
-      if (dist2d(ox, oz, pd->p.x, pd->p.z) < spd * dt * 0.4f) pd->yaw += (idx & 1 ? 1.3f : -1.3f);
+    /* run along the streets from corner to corner, always picking the way that leads away */
+    float tx = icx(pd->fx) + pd->side * 6, tz = icz(pd->fz) + pd->side * 6;
+    if (dist2d(pd->p.x, pd->p.z, tx, tz) < 2.5f) {
+      int k, best = -1; float bs = -1e9f;
+      for (k = 0; k < 4; k++) {
+        if (!world_exit(pd->fx, pd->fz, k)) continue;
+        if (k == (pd->fdir + 2) % 4) continue;   /* not straight back */
+        float nx = icx(pd->fx + DIRX[k]), nz = icz(pd->fz + DIRZ[k]);
+        float sc = dist2d(nx, nz, G.pl.p.x, G.pl.p.z) + frand() * 25;
+        if (sc > bs) { bs = sc; best = k; }
+      }
+      if (best < 0) best = (pd->fdir + 2) % 4;    /* dead end: turn round */
+      pd->fdir = best; pd->fx += DIRX[best]; pd->fz += DIRZ[best];
+      tx = icx(pd->fx); tz = icz(pd->fz);
     }
+    float spd = pd->timer < 14 ? 5.0f : 3.6f;    /* suspects get tired too */
+    ped_move(pd, tx, tz, spd, dt);
+    world_collide(&pd->p.x, &pd->p.z, 0.35f, 0.1f);
     if (pdist > 130 && pd->timer > 20) {
       radio_say("Lost the suspect. They got away.");
       if (pd->callout && G.co.state) G.co.state = 0;
@@ -128,6 +161,9 @@ static void ped_update(Ped *pd, int idx, float dt) {
     }
     break;
   }
+  case PS_DOWN:
+    if (pd->timer > 4.0f) { pd->state = pd->before_down == PS_FLEE ? PS_FLEE : PS_WALK; pd->timer = 0; if (pd->state == PS_FLEE) ped_start_flee(pd); }
+    break;
   case PS_CUFFED:
     if (pd->timer > 1.4f) { pd->state = PS_ESCORT; pd->timer = 0; }
     break;
@@ -217,9 +253,24 @@ static int car_flees(const Car *c) {
   return serious && rand() % 100 < 35;
 }
 
+/* someone else has the junction: a car already crossing it, a car coming from our right
+   (in Norway you give way to traffic from the right) or the patrol car standing in it */
+static int junction_busy(const Car *c, int idx) {
+  int k;
+  float jx = icx(c->ix), jz = icz(c->iz);
+  for (k = 0; k < MAX_CARS; k++) {
+    const Car *o = &G.cars[k];
+    if (k == idx || !o->active || o->ix != c->ix || o->iz != c->iz) continue;
+    if (o->phase == 1 && dist2d(o->p.x, o->p.z, jx, jz) < 12) return 1;
+    if (o->phase == 0 && o->d == (c->d + 3) % 4 && o->speed > 0.5f && dist2d(o->p.x, o->p.z, o->tx, o->tz) < 14) return 1;
+  }
+  return dist2d(G.pc.p.x, G.pc.p.z, jx, jz) < 8;
+}
+
 static void car_drive(Car *c, int idx, float dt, float speed_mul) {
   float dx = c->tx - c->p.x, dz = c->tz - c->p.z, d = sqrtf(dx * dx + dz * dz);
-  if (c->phase == 0 && d < 4) {
+  int wait = c->phase == 0 && d < 13 && speed_mul <= 1.0f && junction_busy(c, idx);
+  if (c->phase == 0 && d < 4 && !wait) {
     int opts[3], n = 0, k, straight = -1;
     for (k = 0; k < 4; k++) if (k != (c->d + 2) % 4 && world_exit(c->ix, c->iz, k)) { if (k == c->d) straight = n; opts[n++] = k; }
     if (!n) c->nd = (c->d + 2) % 4;
@@ -237,6 +288,7 @@ static void car_drive(Car *c, int idx, float dt, float speed_mul) {
   float ts = c->cruise * speed_mul;
   if (c->phase == 1 && c->nd != c->d) ts = fminf(ts, 6.5f * speed_mul);
   if (fabsf(diff) > 0.6f) ts = fminf(ts, 4.0f);
+  if (wait) ts = fminf(ts, fmaxf(0, (d - 4.6f) * 1.4f));
   /* keep a gap to whatever is ahead: other cars, the patrol car, the officer, people */
   float fx = fwdx(c->yaw), fz = fwdz(c->yaw), rx = -fz, rz = fx;
   int k;
@@ -327,6 +379,27 @@ void actors_update(float dt) {
     if (c->active && !keep && dist2d(c->p.x, c->p.z, px, pz) > 200) car_free(c);
     if (c->active && c->state == CS_PARKED && dist2d(c->p.x, c->p.z, px, pz) > 160) car_free(c);
   }
+  /* nobody stands inside a car or inside another person */
+  for (i = 0; i < MAX_PEDS; i++) {
+    Ped *pd = &G.peds[i];
+    int k;
+    if (!pd->active || pd->state == PS_DOWN) continue;
+    for (k = -1; k < MAX_CARS; k++) {
+      float cx, cz, cy;
+      if (k < 0) { cx = G.pc.p.x; cz = G.pc.p.z; cy = G.pc.yaw; } else { if (!G.cars[k].active) continue; cx = G.cars[k].p.x; cz = G.cars[k].p.z; cy = G.cars[k].yaw; }
+      int j;
+      for (j = -1; j <= 1; j++) {
+        float ox = cx + fwdx(cy) * 1.4f * j, oz = cz + fwdz(cy) * 1.4f * j, dx = pd->p.x - ox, dz = pd->p.z - oz, d = sqrtf(dx * dx + dz * dz);
+        if (d < 1.25f && d > 1e-4f) { pd->p.x = ox + dx / d * 1.25f; pd->p.z = oz + dz / d * 1.25f; }
+      }
+    }
+    for (k = i + 1; k < MAX_PEDS; k++) {
+      Ped *q = &G.peds[k];
+      if (!q->active || q->state == PS_DOWN) continue;
+      float dx = q->p.x - pd->p.x, dz = q->p.z - pd->p.z, d = sqrtf(dx * dx + dz * dz);
+      if (d < 0.55f && d > 1e-4f) { float m = (0.55f - d) * 0.5f / d; q->p.x += dx * m; q->p.z += dz * m; pd->p.x -= dx * m; pd->p.z -= dz * m; }
+    }
+  }
   spawn_t -= dt;
   if (spawn_t <= 0) {
     int np = 0, nc = 0;
@@ -343,16 +416,17 @@ void actors_draw(M4 view) {
   glMatrixMode(GL_MODELVIEW);
   for (i = 0; i < MAX_PEDS; i++) {
     Ped *pd = &G.peds[i];
-    if (!pd->active || dist2d(pd->p.x, pd->p.z, G.eye.x, G.eye.z) > FOG_END) continue;
+    if (!pd->active || dist2d(pd->p.x, pd->p.z, G.eye.x, G.eye.z) > G.fog_end) continue;
     M4 m = m4_mul(view, m4_mul(m4_trans(pd->p.x, pd->p.y, pd->p.z), m4_roty(pd->yaw)));
     if (pd->state == PS_FLEE) m = m4_mul(m, m4_rotx(-0.25f));             /* leaning into a run */
+    if (pd->state == PS_DOWN) m = m4_mul(m4_mul(m, m4_trans(0, 0.12f, 0)), m4_rotx(-1.45f)); /* knocked over */
     if (pd->state == PS_CUFFED || pd->state == PS_ESCORT) m = m4_mul(m, m4_rotx(-0.12f));
     glLoadMatrixf(m.m);
     model_draw(&M_PED[pd->variant]);
   }
   for (i = 0; i < MAX_CARS; i++) {
     Car *c = &G.cars[i];
-    if (!c->active || dist2d(c->p.x, c->p.z, G.eye.x, G.eye.z) > FOG_END + 5) continue;
+    if (!c->active || dist2d(c->p.x, c->p.z, G.eye.x, G.eye.z) > G.fog_end + 5) continue;
     M4 m = m4_mul(view, m4_mul(m4_trans(c->p.x, 0, c->p.z), m4_roty(c->yaw)));
     glLoadMatrixf(m.m);
     model_draw(&M_CAR[c->color]);

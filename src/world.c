@@ -83,7 +83,6 @@ enum { SL_FREE, SL_QUEUED, SL_BUILDING, SL_READY, SL_LIVE };
 typedef struct { int cx, cz, state, nbox; MeshB mb, mbd; Model model, detail; Box box[MAX_BOX]; } Slot;
 /* small details (windows, signs, text, lane paint, parked cars) go in a second mesh that is only
    drawn up close: the worker thread is the only one building meshes, so a plain pointer will do */
-#define DETAIL_DIST 95.0f
 static MeshB *DET;
 #define NSLOT 100
 static Slot slots[NSLOT];
@@ -543,13 +542,13 @@ void world_draw(M4 view, V3 eye, float yaw, float hfov) {
     Slot *s = &slots[i];
     if (s->state != SL_LIVE) continue;
     float dx = s->cx * CHUNK + 32 - eye.x, dz = s->cz * CHUNK + 32 - eye.z, d = sqrtf(dx * dx + dz * dz);
-    if (d > FOG_END + 46) continue;
+    if (d > G.fog_end + 46) continue;
     if (d > 60) {
       float ang = fabsf(wrapa(yaw_to(dx, dz) - yaw));
       if (ang > hfov * 0.5f + asinf(46.0f / d) + 0.05f) continue;
     }
     model_draw(&s->model);
-    if (d < DETAIL_DIST) model_draw(&s->detail);
+    if (d < G.detail_dist) model_draw(&s->detail);
   }
 }
 
@@ -583,3 +582,14 @@ int world_collide(float *x, float *z, float r, float feet) {
 }
 
 int world_verts(void) { int i, n = 0; for (i = 0; i < NSLOT; i++) if (slots[i].state == SL_LIVE) n += slots[i].model.n + slots[i].detail.n; return n; }
+
+/* automatic quality: if frames get slow for a few seconds, draw less far and fewer details;
+   when there is headroom again, step back up. 2 = full, 1 = medium, 0 = low. */
+void quality_update(float dt) {
+  static const float FOG[3] = {115, 140, FOG_END}, DET[3] = {45, 70, 95};
+  G.fps = G.fps * 0.95f + (dt > 0 ? 1.0f / dt : 60) * 0.05f;
+  if (G.fps < 27) { G.slow_t += dt; G.fast_t = 0; } else if (G.fps > 40) { G.fast_t += dt; G.slow_t = 0; } else G.slow_t = G.fast_t = 0;
+  if (G.slow_t > 3 && G.quality > 0) { G.quality--; G.slow_t = 0; }
+  if (G.fast_t > 10 && G.quality < 2) { G.quality++; G.fast_t = 0; }
+  G.fog_end = FOG[G.quality]; G.detail_dist = DET[G.quality];
+}

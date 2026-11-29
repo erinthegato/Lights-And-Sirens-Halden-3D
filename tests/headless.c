@@ -217,6 +217,60 @@ int main(int argc, char **argv) {
     CHECK(c->state == CS_DRIVE, "driver drives on");
   }
 
+  /* ---- fixes: junctions, hitting people, fleeing along streets, hidden stats ---- */
+  {
+    int k2; for (k2 = 0; k2 < MAX_CARS; k2++) G.cars[k2].active = 0;
+    for (k2 = 0; k2 < MAX_PEDS; k2++) G.peds[k2].active = 0;
+    G.pl.p = v3(icx(-1) + 30, 0, icz(-1) + 30); ensure_loaded();
+    /* two cars reach junction (-1,-1) together: A going north, B going west (B comes from A's right) */
+    int a = car_spawn_near(G.pl.p.x, G.pl.p.z, 0, 400, 0), b = car_spawn_near(G.pl.p.x, G.pl.p.z, 0, 400, 0);
+    CHECK(a >= 0 && b >= 0, "junction test cars");
+    if (a >= 0 && b >= 0) {
+      Car *A = &G.cars[a], *B = &G.cars[b];
+      A->d = 0; A->ix = -1; A->iz = -1; A->phase = 0; A->p = v3(icx(-1) + 2, 0, icz(-1) + 30); A->yaw = 0; A->speed = A->cruise = 12;
+      B->d = 3; B->ix = -1; B->iz = -1; B->phase = 0; B->p = v3(icx(-1) + 30, 0, icz(-1) - 2); B->yaw = PI / 2; B->speed = B->cruise = 12;
+      A->tx = icx(-1) + 2; A->tz = icz(-1) + 7; B->tx = icx(-1) + 7; B->tz = icz(-1) - 2;
+      A->weave = B->weave = 0;
+      float closest = 1e9f; int t;
+      G.pl.p = v3(icx(-1) - 40, 0, icz(-1) + 40);
+      for (t = 0; t < 300; t++) {
+        frames(1);
+        if (A->active && B->active) { float d = dist2d(A->p.x, A->p.z, B->p.x, B->p.z); if (d < closest) closest = d; }
+      }
+      CHECK(closest > 3.0f, "cars give way at the junction (closest %.1f m)", closest);
+    }
+    /* drive into a pedestrian */
+    for (k2 = 0; k2 < MAX_CARS; k2++) G.cars[k2].active = 0;
+    G.pl.custody = -1; G.pl.escort = -1;
+    G.pl.p = v3(STATION_X + 20, 0, -30); ensure_loaded();
+    G.pc.p = v3(icx(0) + 2, 0, -20); G.pc.yaw = 0; G.pc.speed = 12;
+    player_enter_car();
+    int victim = ped_spawn_at(icx(0) + 2, -34, person_new(0), 0);
+    G.peds[victim].state = PS_IDLE; G.peds[victim].p = v3(icx(0) + 2, 0.15f, -34);
+    int rep = G.reputation;
+    frames(40);
+    CHECK(G.peds[victim].state == PS_DOWN && G.reputation < rep, "hitting a person knocks them down and costs standing");
+    frames(150);
+    CHECK(G.peds[victim].state != PS_DOWN, "they get back up");
+    G.pc.speed = 0; frames(2); press(BTN_TRIANGLE);
+    /* a runner follows the streets and doesn't get stuck */
+    G.pl.p = v3(icx(1) + 20, 0, icz(-2) + 20); ensure_loaded();
+    int run = ped_spawn_at(G.pl.p.x + 3, G.pl.p.z, person_new(0), 0);
+    G.peds[run].state = PS_FLEE; ped_start_flee(&G.peds[run]);
+    V3 st = G.peds[run].p; int t, stuck = 0; V3 last = st;
+    for (t = 0; t < 30 * 10; t++) {
+      frames(1);
+      world_update(G.peds[run].p.x, G.peds[run].p.z); world_flush();
+      if (t % 30 == 29) { if (dist2d(last.x, last.z, G.peds[run].p.x, G.peds[run].p.z) < 1.5f) stuck++; last = G.peds[run].p; }
+    }
+    CHECK(G.peds[run].active && dist2d(st.x, st.z, G.peds[run].p.x, G.peds[run].p.z) > 30 && stuck == 0, "fleeing suspect runs along the streets (%.0f m, stuck %d s)", dist2d(st.x, st.z, G.peds[run].p.x, G.peds[run].p.z), stuck);
+    G.peds[run].active = 0;
+    in.buttons = BTN_L | BTN_R; frames(1); in.buttons |= BTN_START; frames(1); in.buttons = 0; frames(1);
+    CHECK(G.show_stats && G.mode == MODE_PLAY, "L + R + START shows the hidden stats, no pause");
+    shot("21_stats");
+    in.buttons = BTN_L | BTN_R; frames(1); in.buttons |= BTN_START; frames(1); in.buttons = 0; frames(1);
+  }
+
   /* streaming far away: forest, fjord, church */
   int pass;
   for (pass = 0; pass < 3; pass++) {

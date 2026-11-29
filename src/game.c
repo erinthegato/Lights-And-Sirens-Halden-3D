@@ -36,6 +36,7 @@ void game_init(const char *data_dir) {
   G.check_person = G.card_person = -1;
   G.callout_timer = 25;
   G.mode = MODE_LOADING;
+  G.quality = 2; G.fps = 30; G.fog_end = FOG_END; G.detail_dist = 95;
   world_update(G.pl.p.x, G.pl.p.z);
   radio_say("Dispatch: 31-14, you are on shift. Good luck.");
 }
@@ -62,9 +63,11 @@ void game_frame(const Input *in, float dt) {
     if (world_ready_around(G.pl.p.x, G.pl.p.z)) G.mode = MODE_PLAY;
     return;
   }
+  if (pressed(BTN_START) && (G.held & BTN_L) && (G.held & BTN_R)) { G.show_stats = !G.show_stats; G.pressed &= ~BTN_START; }   /* hidden stats */
   if (pressed(BTN_START)) { G.mode = G.mode == MODE_PAUSE ? MODE_PLAY : MODE_PAUSE; if (G.mode == MODE_PAUSE) records_save(G.data_dir); }
   if (G.mode == MODE_PAUSE) { audio_set_engine(0, 0); audio_set_breath(0); return; }
   G.time += dt;
+  quality_update(dt);
 
   G.last_gesture = gesture_update(&G.gest, in->back_n, in->back_x, in->back_y, dt);
   if (G.mdt_open) {
@@ -152,7 +155,7 @@ void game_render(void) {
   }
   if (G.cam_shake > 0) { yaw += (rand() % 100 - 50) * 0.0004f * G.cam_shake; pitch += (rand() % 100 - 50) * 0.0004f * G.cam_shake; }
   float aspect = (float)SCREEN_W / SCREEN_H;
-  G.proj = m4_persp(vfov, aspect, nearz, 400);
+  G.proj = m4_persp(vfov, aspect, nearz, G.fog_end + 60);
   G.view = m4_mul(m4_rotx(-pitch), m4_mul(m4_roty(-yaw), m4_trans(-eye.x, -eye.y, -eye.z)));
   G.eye = eye; G.cam_yaw = yaw; G.hfov = 2 * atanf(tanf(vfov * 0.5f) * aspect);
 
@@ -168,7 +171,7 @@ void game_render(void) {
   glEnable(GL_FOG);
   glFogi(GL_FOG_MODE, GL_LINEAR);
   glFogf(GL_FOG_START, FOG_START);
-  glFogf(GL_FOG_END, FOG_END);
+  glFogf(GL_FOG_END, G.fog_end);
   glFogfv(GL_FOG_COLOR, fogc);
 
   world_draw(G.view, eye, yaw, G.hfov);

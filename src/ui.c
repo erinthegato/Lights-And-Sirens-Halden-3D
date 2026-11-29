@@ -729,6 +729,17 @@ void ui_draw_overlay(void) {
     else cv_rect(479, 271, 3, 3, 0xFFFFFF90);
   }
   if (G.status_t > 0) cv_text(12, SCREEN_H - 20, 1, 0xFFFFFF90, G.status);
+  if (G.show_stats) {   /* hidden developer stats: hold L + R and press START */
+    char t[80]; int i, np = 0, nc = 0;
+    for (i = 0; i < MAX_PEDS; i++) np += G.peds[i].active;
+    for (i = 0; i < MAX_CARS; i++) nc += G.cars[i].active;
+    cv_rect(6, 6, 250, 66, 0x000000A0);
+    snprintf(t, sizeof t, "FPS %.0f  (%.1f ms)", G.fps, G.fps > 0 ? 1000 / G.fps : 0); cv_text(12, 12, 1, 0x7CFF7CFF, t);
+    snprintf(t, sizeof t, "Quality %d  fog %.0f m  detail %.0f m", G.quality, G.fog_end, G.detail_dist); cv_text(12, 24, 1, 0xFFFFFFFF, t);
+    snprintf(t, sizeof t, "Chunks %d  vertices %dk", world_live(), world_verts() / 1000); cv_text(12, 36, 1, 0xFFFFFFFF, t);
+    snprintf(t, sizeof t, "People %d  cars %d", np, nc); cv_text(12, 48, 1, 0xFFFFFFFF, t);
+    snprintf(t, sizeof t, "Pos %.0f %.0f", G.pl.p.x, G.pl.p.z); cv_text(12, 60, 1, 0xFFFFFFFF, t);
+  }
   glDisable(GL_DEPTH_TEST); glDisable(GL_FOG);
   cv_flush(o, m4_id());
   glEnable(GL_DEPTH_TEST);

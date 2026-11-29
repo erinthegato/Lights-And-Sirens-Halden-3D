@@ -34,6 +34,7 @@ const char *world_street_at(float x, float z);
 void world_init(void);
 void world_update(float px, float pz);
 void world_draw(M4 view, V3 eye, float yaw, float hfov);
+void quality_update(float dt);
 void world_flush(void);                /* wait until every queued chunk is built (loading / tests) */
 int world_ready_around(float px, float pz);
 int world_live(void);
@@ -134,11 +135,12 @@ extern const char *CAR_MODELS[5];
 extern const char *CAR_COLOR_NAMES[CAR_COLORS];
 
 /* ---------------- actors ---------------- */
-enum { PS_WALK, PS_STOPPED, PS_FLEE, PS_CUFFED, PS_ESCORT, PS_IDLE };
+enum { PS_WALK, PS_STOPPED, PS_FLEE, PS_CUFFED, PS_ESCORT, PS_IDLE, PS_DOWN };
 typedef struct {
   int active, state, person, variant, callout;
   V3 p; float yaw, speed, timer, side;
   int bx, bz, corner, dir, will_flee;
+  int fx, fz, fdir, before_down;      /* fleeing: next street corner, direction we came from */
 } Ped;
 enum { CS_DRIVE, CS_PULLING, CS_STOPPED, CS_PARKED, CS_FLEE };
 typedef struct {
@@ -155,6 +157,8 @@ int ped_spawn_at(float x, float z, int person, int callout);
 int car_spawn_near(float x, float z, float mind, float maxd, int callout);
 void ped_turn_to_player(Ped *pd);
 void car_resume(int i);
+void ped_knock(int i, float from_x, float from_z);
+void ped_start_flee(Ped *pd);
 extern const char *SHIRT_NAMES[PED_VARIANTS];
 
 /* ---------------- rear touchpad gestures ---------------- */
@@ -208,6 +212,8 @@ typedef struct {
   float callout_timer;
   unsigned held, pressed;
   float cam_shake;
+  int show_stats, quality; float fps, slow_t, fast_t;
+  float fog_end, detail_dist;             /* lowered automatically if the Vita can't keep up */
   M4 proj, view; V3 eye; float cam_yaw, hfov;
   int quit;
   char data_dir[160];

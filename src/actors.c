@@ -38,9 +38,30 @@ static void ped_setup(Ped *pd, int person, int callout) {
   pd->will_flee = (p->warrant >= 0 && rand() % 100 < 45) || ((p->truth & (1 << CH_BURGLARY | 1 << CH_ASSAULT)) && rand() % 100 < 35);
 }
 
+static int ped_spawn_loiter(float px, float pz) {
+  int tries, i = ped_slot();
+  if (i < 0) return -1;
+  for (tries = 0; tries < 10; tries++) {
+    int bx = cfloor(px) + rand() % 5 - 2, bz = cfloor(pz) + rand() % 5 - 2, k = world_kind(bx, bz);
+    if (!world_town(bx, bz) || (k != K_SHOPS && k != K_PARK)) continue;
+    float x, z; int sit = 0;
+    if (k == K_SHOPS) { x = bx * CHUNK + 16 + frand() * 44; z = bz * CHUNK + 11.2f + frand() * 0.6f; }
+    else { int b = rand() % 2; x = bx * CHUNK + (b ? 34.25f : 41.75f); z = bz * CHUNK + (b ? 35.6f : 40.4f); sit = 1; }
+    if (dist2d(x, z, px, pz) < 25) continue;
+    Ped *pd = &G.peds[i];
+    ped_setup(pd, person_new(0), 0);
+    pd->p = v3(x, 0.15f, z); pd->state = PS_IDLE; pd->sit = sit; pd->bx = bx; pd->bz = bz;
+    pd->yaw = k == K_SHOPS ? PI : (rand() % 2 ? 0 : PI);
+    if (k == K_SHOPS) pd->yaw = 0;   /* looking into the shop window */
+    return i;
+  }
+  return -1;
+}
+
 static int ped_spawn_walking(float px, float pz) {
   int tries, i = ped_slot();
   if (i < 0) return -1;
+  if (rand() % 100 < 30) return ped_spawn_loiter(px, pz);
   for (tries = 0; tries < 12; tries++) {
     int bx = cfloor(px) + rand() % 5 - 2, bz = cfloor(pz) + rand() % 5 - 2;
     if (!world_town(bx, bz) || !lot_kind(world_kind(bx, bz))) continue;
@@ -150,6 +171,7 @@ static void ped_update(Ped *pd, int idx, float dt) {
         if (k == (pd->fdir + 2) % 4) continue;   /* not straight back */
         float nx = icx(pd->fx + DIRX[k]), nz = icz(pd->fz + DIRZ[k]);
         float sc = dist2d(nx, nz, G.pl.p.x, G.pl.p.z) + frand() * 25;
+        if (pdist > 45 && frand() < 0.15f) sc = -sc;   /* now and then they double back to shake you off */
         if (sc > bs) { bs = sc; best = k; }
       }
       if (best < 0) best = (pd->fdir + 2) % 4;    /* dead end: turn round */
@@ -159,7 +181,14 @@ static void ped_update(Ped *pd, int idx, float dt) {
     float spd = pd->timer < 14 ? 5.0f : 3.6f;    /* suspects get tired too */
     ped_move(pd, tx, tz, spd, dt);
     world_collide(&pd->p.x, &pd->p.z, 0.35f, 0.1f);
-    if (pdist > 130 && pd->timer > 20) {
+    if (pdist < 3.0f) pd->close_t += dt; else pd->close_t = fmaxf(0, pd->close_t - dt);
+    if (pd->close_t > 2.5f || pd->timer > 35) {   /* cornered or worn out: hands up */
+      pd->state = PS_SURRENDER; pd->timer = 0; ped_turn_to_player(pd);
+      radio_say("Unit 31-14: suspect has given up on %s.", world_street_at(pd->p.x, pd->p.z));
+      break;
+    }
+    if (pdist > 32 && pd->timer > 8 && frand() < dt * 0.15f) { pd->state = PS_HIDE; pd->timer = 0; break; }   /* duck out of sight */
+    if (pdist > 130 && pd->timer > 20 && G.heli_t <= 0) {
       radio_say("Lost the suspect. They got away.");
       if (pd->callout && G.co.state) G.co.state = 0;
       p->held = 0; person_release(pd->person); pd->active = 0;
@@ -170,7 +199,7 @@ static void ped_update(Ped *pd, int idx, float dt) {
     int k, t = -1; float bd = 45;
     if (pd->unit >= 0 || pd->partner) for (k = 0; k < MAX_PEDS; k++) {
       Ped *q = &G.peds[k];
-      if (!q->active || q->state != PS_FLEE) continue;
+      if (!q->active || (q->state != PS_FLEE && q->state != PS_HIDE && q->state != PS_SURRENDER)) continue;
       float d = dist2d(q->p.x, q->p.z, pd->p.x, pd->p.z);
       if (d < bd) { bd = d; t = k; }
     }
@@ -202,6 +231,12 @@ static void ped_update(Ped *pd, int idx, float dt) {
     }
     break;
   }
+  case PS_HIDE:   /* crouched behind something; runs again if you get close */
+    if (pdist < 12 || pd->timer > 25) { pd->state = PS_FLEE; pd->timer = 6; ped_start_flee(pd); }
+    break;
+  case PS_SURRENDER:
+    ped_turn_to_player(pd);
+    break;
   case PS_DOWN:
     if (pd->timer > 4.0f) { pd->state = pd->before_down == PS_FLEE ? PS_FLEE : PS_WALK; pd->timer = 0; if (pd->state == PS_FLEE) ped_start_flee(pd); }
     break;
@@ -217,7 +252,8 @@ static void ped_update(Ped *pd, int idx, float dt) {
     break;
   }
   case PS_IDLE:
-    if (pdist < 6) ped_turn_to_player(pd);
+    if (pdist < 6 && !pd->sit) ped_turn_to_player(pd);
+    if (pd->sit && pd->timer > 60 + (pd->person % 40)) { pd->sit = 0; pd->state = PS_WALK; pd->timer = 0; }   /* gets up and walks on */
     break;
   }
   pd->p.y = 0.15f;
@@ -492,6 +528,11 @@ static void car_update(Car *c, int idx, float dt) {
       if (c->stop_t > 0) { c->speed = approach(c->speed, 0, 6 * dt); }
     }
     if (c->kind >= SV_BUS) break;
+    /* customs: with the officer at the booth, cars crossing the border stop for a check */
+    if (!G.pl.in_car && dist2d(G.pl.p.x, G.pl.p.z, BOOTH_X, BOOTH_Z) < 9 && fabsf(c->p.x - BOOTH_X) < 6 && fabsf(c->p.z - (BOOTH_Z - 9)) < 3 && c->speed > 1 && c->pull_t >= 0) {
+      c->state = CS_PULLING; c->tx = c->p.x; c->tz = BOOTH_Z - 5.5f;
+      break;
+    }
     if (c->kind) {
       if (c->svc_state == SVS_DRIVING && dist2d(c->p.x, c->p.z, c->dest_x, c->dest_z) < 30) {
         c->state = CS_PULLING; c->tx = c->dest_x; c->tz = c->dest_z;
@@ -553,7 +594,7 @@ static void car_update(Car *c, int idx, float dt) {
       c->tx = c->p.x + fx * 10 + (-fz) * 1.7f; c->tz = c->p.z + fz * 10 + fx * 1.7f;
       radio_say("Suspect vehicle has stopped.");
     }
-    if (pdist > 200) {
+    if (pdist > 200 && G.heli_t <= 0) {
       radio_say("Lost the vehicle. Pursuit ended.");
       if (c->callout) G.co.state = 0;
       car_free(c);
@@ -648,6 +689,8 @@ void actors_draw(M4 view) {
     if (pd->state == PS_FLEE) m = m4_mul(m, m4_rotx(-0.25f));             /* leaning into a run */
     if (pd->state == PS_DOWN) m = m4_mul(m4_mul(m, m4_trans(0, 0.12f, 0)), m4_rotx(-1.45f)); /* knocked over */
     if (pd->state == PS_CUFFED || pd->state == PS_ESCORT) m = m4_mul(m, m4_rotx(-0.12f));
+    if (pd->state == PS_HIDE) m = m4_mul(m4_mul(m, m4_trans(0, -0.45f, 0)), m4_rotx(0.3f));   /* crouching */
+    if (pd->sit) m = m4_mul(m, m4_trans(0, -0.4f, 0.15f));
     float dist = dist2d(pd->p.x, pd->p.z, G.eye.x, G.eye.z);
     if (dist > 40 || pd->state == PS_DOWN) { glLoadMatrixf(m.m); model_draw(pd->officer ? &M_OFFICER : &M_PED[pd->variant]); continue; }
     /* close by: swing the legs and arms */
@@ -655,7 +698,9 @@ void actors_draw(M4 view) {
     float sw = sinf(pd->anim) * 0.6f * pd->moving, arm = -sw * 0.8f;
     float armr = arm, arml = -arm;
     if (pd->state == PS_CUFFED || pd->state == PS_ESCORT) { arml = armr = 0.45f; }   /* hands behind the back */
+    if (pd->state == PS_SURRENDER) { arml = armr = -2.9f; sw = 0; }                    /* hands up */
     float rot[5] = {0, sw, -sw, arml, armr}, piv[5] = {0, 0.86f, 0.86f, 1.42f, 1.42f};
+    if (pd->sit) { rot[1] = rot[2] = -1.45f; rot[3] = rot[4] = -0.3f; }
     int k;
     for (k = 0; k < 5; k++) {
       M4 pm = k ? m4_mul(m, m4_mul(m4_trans(0, piv[k], 0), m4_mul(m4_rotx(rot[k]), m4_trans(0, -piv[k], 0)))) : m;

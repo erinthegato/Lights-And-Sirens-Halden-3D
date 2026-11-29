@@ -150,13 +150,14 @@ static void on_foot(const Input *in, float dt, int gest) {
   int want_raise = (pl->equip == EQ_RADAR && (in->buttons & BTN_R)) || pl->equip == EQ_PHONE;
   pl->raise = approach(pl->raise, want_raise ? 1 : 0, dt * 4);
   if (pl->equip == EQ_RADAR && (in->buttons & BTN_R) && pl->raise > 0.8f) radar_aim(dt);
+  if (pl->equip == EQ_PHONE && pressed(BTN_R) && pl->raise > 0.8f) take_photo();
   if (pl->radar_t > 0) pl->radar_t -= dt;
 
   /* acting on the world */
   float dcar = dist2d(pl->p.x, pl->p.z, G.pc.p.x, G.pc.p.z);
   if (pressed(BTN_SQUARE) || pressed(BTN_CROSS)) {
     int t = player_target_ped(1.9f);
-    if (t >= 0 && G.peds[t].state == PS_FLEE) {   /* tackle */
+    if (t >= 0 && (G.peds[t].state == PS_FLEE || G.peds[t].state == PS_HIDE)) {   /* tackle */
       Ped *pd = &G.peds[t];
       pd->state = PS_CUFFED; pd->timer = 0; pl->escort = t; PERS[pd->person].held = 1;
       radio_say("Unit 31-14: suspect detained on %s.", world_street_at(pd->p.x, pd->p.z));
@@ -216,7 +217,10 @@ static void in_car(const Input *in, float dt, int gest) {
   if (gest == G_SWIPE_L || pressed(BTN_LEFT)) pc->tone = (pc->tone + 2) % 3;
   if (gest == G_SWIPE_R || pressed(BTN_RIGHT)) pc->tone = (pc->tone + 1) % 3;
   if (!pc->lights) pc->siren = 0;
-  audio_horn((in->buttons & BTN_SQUARE) != 0);
+  if (gest == G_TWO_TAP) pc->horn_t = 0.6f;
+  if (pc->horn_t > 0) pc->horn_t -= dt;
+  audio_horn(pc->horn_t > 0);
+  int hand = (in->buttons & BTN_SQUARE) != 0;   /* handbrake */
   audio_set_siren(pc->siren, pc->tone);
   audio_set_engine(pc->speed, 1);
   audio_set_breath(0);
@@ -230,11 +234,19 @@ static void in_car(const Input *in, float dt, int gest) {
   }
   pc->speed -= pc->speed * (0.05f + fabsf(pc->speed) * 0.0012f) * dt;   /* rolling and air drag */
   if (!thr && !brk && fabsf(pc->speed) < 0.3f) pc->speed = 0;
-  pc->steer = approach(pc->steer, clampf(in->lx + (pc->damage > 0.6f ? 0.08f : 0), -1, 1), dt * 3.5f);   /* a bent car pulls to one side */
-  float ang = pc->steer * 0.55f / (1.0f + fabsf(pc->speed) * 0.05f);
-  pc->yaw = wrapa(pc->yaw - pc->speed * tanf(ang) / 2.7f * dt);
-  float fx = fwdx(pc->yaw), fz = fwdz(pc->yaw);
-  pc->p.x += fx * pc->speed * dt; pc->p.z += fz * pc->speed * dt;
+  pc->steer = approach(pc->steer, clampf(in->lx + (pc->damage > 0.6f ? 0.08f : 0), -1, 1), dt * (fabsf(in->lx) > fabsf(pc->steer) ? 3.0f : 5.0f));   /* a bent car pulls to one side */
+  if (hand) pc->speed = approach(pc->speed, 0, 6.0f * dt);
+  float ang = pc->steer * 0.6f / (1.0f + fabsf(pc->speed) * 0.04f);
+  float turn = pc->speed * tanf(ang) / 2.7f;
+  /* grip: the tyres can only push the car sideways so hard; more with the handbrake on and at speed */
+  float want_slide = -turn * fabsf(pc->speed) * 0.08f * (hand ? 3.0f : 1.0f);
+  float grip = hand ? 1.2f : (fabsf(pc->speed) > 20 ? 4.0f : 7.0f);
+  pc->slide += (want_slide - pc->slide) * clampf(grip * dt, 0, 1);
+  if (hand && fabsf(pc->speed) > 4) turn *= 1.6f;                           /* handbrake turn: the back steps out */
+  pc->yaw = wrapa(pc->yaw - turn * dt);
+  float fx = fwdx(pc->yaw), fz = fwdz(pc->yaw), rx = -fz, rz = fx;
+  pc->p.x += (fx * pc->speed + rx * pc->slide) * dt; pc->p.z += (fz * pc->speed + rz * pc->slide) * dt;
+  audio_set_skid(clampf((fabsf(pc->slide) - 1.5f) / 4.0f + (hand && fabsf(pc->speed) > 3 ? 0.5f : 0), 0, 1));
 
   /* bumps: buildings, trees and other cars */
   int k, hit = 0;
@@ -275,6 +287,7 @@ static void in_car(const Input *in, float dt, int gest) {
       break;
     }
   }
+  if (hit) pc->slide *= 0.3f;
   if (hit && fabsf(pc->speed) > 3) {
     G.cam_shake = fminf(0.6f, fabsf(pc->speed) * 0.03f);
     pc->damage = fminf(1, pc->damage + fabsf(pc->speed) * 0.012f);
@@ -291,7 +304,7 @@ static void in_car(const Input *in, float dt, int gest) {
   if (pressed(BTN_CROSS) && booking_available() && fabsf(pc->speed) < 1) {
     G.mdt_open = 1; G.mdt_page = MDT_BOOKING; G.book_sel = 0; G.book_cursor = 0;
   }
-  if (pressed(BTN_TRIANGLE) && fabsf(pc->speed) < 1.5f) { audio_horn(0); audio_set_engine(0, 0); player_exit_car(); }
+  if (pressed(BTN_TRIANGLE) && fabsf(pc->speed) < 1.5f) { audio_horn(0); audio_set_engine(0, 0); audio_set_skid(0); pc->slide = 0; player_exit_car(); }
   pl->p = pc->p;
 }
 

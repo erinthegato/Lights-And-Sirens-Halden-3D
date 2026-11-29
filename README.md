@@ -75,6 +75,15 @@ Resting your fingers on the rear pad does nothing: only short taps and quick swi
 - **Town life**: buses with stops, cyclists, the Halden ferry crossing the harbour, birds, gulls and traffic hum.
 - **Less pop-in**: a cheap outline of the whole town is drawn beyond the loaded chunks.
 - **Settings** on the pause screen: invert look, look speed, swipe sensitivity, volume, voice volume, quality, rear touchpad on/off.
+- **Svinesund**: the E6 leaves town over the fjord on the arch bridge to the Swedish customs station. Stand at
+  the booth and cars stop for checks; search cars for smuggled spirits (Tolloven).
+- **Helicopter** from the radio: follows pursuits and runners, shows them on your maps, searchlight at night.
+- **Phone camera**: R with the phone up takes photos of evidence, suspects and plates; they count as exhibits.
+- **Working week**: end your shift at the lockers to get paid and come back the next morning; five days on, two off.
+- **Tutorial**: your first shift, your partner talks you through walking, sprinting, the car, the MDT and the radio.
+- **Driving**: the car slides when you push it; Square is the handbrake (handbrake turns); horn is a two-finger rear tap.
+- **Smarter suspects**: they double back, hide when out of sight, and give up when you stay on them or they're worn out.
+- **Busier town**: people window-shopping and sitting on park benches.
 - Records and court cases are saved in `ux0:data/LASH3D/`.
 - Hidden stats (FPS, quality, chunks): hold L + R and press START. Quality drops automatically if the Vita
   can't keep 27 fps.

@@ -15,7 +15,11 @@ void audio_set_breath(float amount) { a_breath = amount; }
 void audio_chirp(void) { a_chirp = 1; }
 void audio_horn(int on) { a_horn = on; }
 void audio_set_rain(float amount) { a_rain = amount; }
-static volatile float a_birds, a_gulls, a_hum;
+static volatile float a_birds, a_gulls, a_hum, a_skid;
+void audio_set_skid(float a) { a_skid = a; }
+static volatile float a_heli; static float heli_ph, heli_lp;
+void audio_set_heli(float a) { a_heli = a; }
+static float skid_ph;
 void audio_set_ambient(float birds, float gulls, float hum) { a_birds = birds; a_gulls = gulls; a_hum = hum; }
 static float bird_t, bird_ph, bird_f, gull_t, gull_ph, hum_lp;
 static float rain_lp;
@@ -63,6 +67,12 @@ void game_audio_mix(int16_t *out, int frames, int rate) {
       gull_t -= dt;
       if (gull_t < -3.0f - (rand() % 100) * 0.05f) gull_t = 0.5f;
       if (gull_t > 0) { float f = 900 + 500 * gull_t + 60 * sinf(gull_t * 70); gull_ph += f * dt; s += sinf(gull_ph * 2 * PI) * 0.035f * a_gulls * gull_t * 2; }
+    }
+    if (a_skid > 0.02f) { skid_ph += (620 + (rand() % 120)) * dt; s += sinf(skid_ph * 2 * PI) * 0.07f * a_skid; if (skid_ph > 1000) skid_ph -= 1000; }   /* tyre squeal */
+    if (a_heli > 0.02f) {   /* rotor thump: noise pulsed about 18 times a second */
+      float n = (rand() & 0xFFFF) / 32768.0f - 1.0f; heli_lp += (n - heli_lp) * 0.06f;
+      heli_ph += 18 * dt; float env = heli_ph - floorf(heli_ph); env = env < 0.3f ? 1 - env / 0.3f : 0;
+      s += heli_lp * env * a_heli * 0.5f; if (heli_ph > 1000) heli_ph -= 1000;
     }
     if (a_hum > 0.02f) { float n = (rand() & 0xFFFF) / 32768.0f - 1.0f; hum_lp += (n - hum_lp) * 0.01f; s += hum_lp * 0.25f * a_hum; }   /* distant traffic */
     if (bird_ph > 1000) bird_ph -= 1000;

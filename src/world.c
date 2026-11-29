@@ -27,9 +27,12 @@ static float rf(Rng *r) { return (rnext(r) & 0xFFFFFF) / 16777216.0f; }
 static float rr(Rng *r, float a, float b) { return a + (b - a) * rf(r); }
 static int mod3(int v) { return ((v % 3) + 3) % 3; }
 
+int world_sweden(int cx, int cz) { return cz >= SWEDEN_Z && cz <= SWEDEN_Z + 6 && cx >= 2 && cx <= 11; }
 int world_town(int cx, int cz) { return cx >= -6 && cx <= 6 && cz >= -6 && cz < WATER_Z; }
 
 int world_kind(int cx, int cz) {
+  if (cx == BORDER_CX && cz == SWEDEN_Z) return K_CUSTOMS;
+  if (world_sweden(cx, cz)) return (hash2(cx, cz) % 3 == 0) ? K_FIELD : K_FOREST;
   if (cz >= WATER_Z) return K_WATER;
   if (cx == 0 && cz == 0) return K_POLICE;
   if (cx == 2 && cz == -2) return K_CHURCH;
@@ -42,12 +45,15 @@ int world_kind(int cx, int cz) {
   return r < 6 ? K_HOUSES : r < 8 ? K_FLATS : K_PARK;
 }
 int world_ns(int cx, int cz) {
+  if (cx == BORDER_CX && cz >= WATER_Z && cz <= SWEDEN_Z + 6) return 1;   /* the E6 over Svinesund */
+  if (world_sweden(cx, cz)) return mod3(cx) == 0;
   if (cz >= WATER_Z) return 0;
   if (cx == 5 && (cz == -3 || cz == -2)) return 0;      /* the fortress hill */
   if (world_town(cx, cz)) return 1;
   return mod3(cx) == 0;
 }
 int world_ew(int cx, int cz) {
+  if (world_sweden(cx, cz)) return mod3(cz) == 0 && cz > SWEDEN_Z;
   if (cz > WATER_Z) return 0;
   if (cz == WATER_Z) return cx >= -6 && cx <= 6;      /* the harbour front */
   if (cz == -2 && (cx == 4 || cx == 5)) return 0;      /* the fortress hill */
@@ -441,6 +447,32 @@ static void street_sign(MeshB *pole, float x, float z, const char *ns_name, cons
   }
 }
 
+static void gen_customs(Slot *s, MeshB *b, float x0, float z0) {
+  float cz0 = z0 + 30, cz1 = z0 + 36;
+  mb_ground(b, x0 + 12, z0 + 12, x0 + 64, z0 + 64, 0.01f, 0x8E8C84);
+  mb_box(b, x0 - 6, 5.5f, cz0, x0 + 18, 6.2f, cz1, 0xE8E6DE);                    /* canopy over the lanes */
+  int k;
+  for (k = 0; k < 3; k++) { float px = x0 - 5 + k * 11; mb_box(b, px, 0, cz0 + 2.6f, px + 0.6f, 5.5f, cz0 + 3.4f, 0x9A9A96); add_box(s, px, cz0 + 2.6f, px + 0.6f, cz0 + 3.4f, 6); }
+  mb_box(b, BOOTH_X - 0.8f, 0, BOOTH_Z - 1.5f, BOOTH_X + 0.8f, 2.6f, BOOTH_Z + 1.5f, 0xF2C21B);   /* booth on the middle island */
+  mb_panel(b, 2, BOOTH_X + 0.81f, BOOTH_Z - 1.2f, BOOTH_Z + 1.2f, 1.1f, 2.2f, 0x26313C);
+  mb_panel(b, 3, BOOTH_X - 0.81f, BOOTH_Z - 1.2f, BOOTH_Z + 1.2f, 1.1f, 2.2f, 0x26313C);
+  add_box(s, BOOTH_X - 0.8f, BOOTH_Z - 1.5f, BOOTH_X + 0.8f, BOOTH_Z + 1.5f, 3);
+  mb_panel(DET, 1, cz0 - 0.01f, x0 - 4, x0 + 16, 5.6f, 6.1f, 0x1F4E8C);
+  mb_text(DET, 1, cz0 - 0.02f, x0 + 6, 6.05f, 0.07f, "TULL  -  SVERIGE", 0xF2C21B);
+  mb_box(b, x0 + 20, 0, z0 + 22, x0 + 40, 5, z0 + 40, 0xE2BE58);                 /* Swedish customs office */
+  mb_gable(b, x0 + 20, z0 + 22, x0 + 40, z0 + 40, 5, 2.5f, 0x3B3B3E, 0xE2BE58, 1);
+  mb_text(DET, 3, x0 + 19.98f, z0 + 31, 4.2f, 0.12f, "TULLVERKET", 0x1F4E8C);
+  add_box(s, x0 + 20, z0 + 22, x0 + 40, z0 + 40, 8);
+  float fx = x0 + 16, fz = z0 + 20;                                               /* Swedish flag */
+  mb_box(b, fx - 0.06f, 0, fz - 0.06f, fx + 0.06f, 9, fz + 0.06f, 0xDADADA);
+  mb_box(b, fx + 0.06f, 7.3f, fz - 0.02f, fx + 2.8f, 8.9f, fz + 0.02f, 0x006AA7);
+  mb_box(b, fx + 0.9f, 7.3f, fz - 0.03f, fx + 1.3f, 8.9f, fz + 0.03f, 0xFECC00);
+  mb_box(b, fx + 0.06f, 7.9f, fz - 0.03f, fx + 2.8f, 8.3f, fz + 0.03f, 0xFECC00);
+  mb_box(b, x0 - 6, 0, z0 + 14, x0 - 5.8f, 2.6f, z0 + 14.2f, 0x9A9A96);
+  mb_box(b, x0 - 6, 2.0f, z0 + 14, x0 - 1, 2.8f, z0 + 14.1f, 0x1F4E8C);
+  mb_text(DET, 1, z0 + 13.98f, x0 - 3.5f, 2.7f, 0.035f, "SVERIGE", 0xFECC00);
+}
+
 static void lamp_post(MeshB *b, Slot *s, float x, float z, float hx, float hz) {
   mb_box(b, x - 0.07f, 0, z - 0.07f, x + 0.07f, 4.2f, z + 0.07f, 0x55585C);
   mb_box(b, fminf(x, hx) - 0.05f, 4.1f, fminf(z, hz) - 0.05f, fmaxf(x, hx) + 0.05f, 4.2f, fmaxf(z, hz) + 0.05f, 0x55585C);
@@ -470,9 +502,19 @@ static void gen_chunk(Slot *s) {
         mb_box(b, x0 + 35, -0.8f, z0 + 24, x0 + 37.4f, 0.1f, z0 + 31, 0xE9E6DD);
         mb_box(b, x0 + 35.5f, 0.1f, z0 + 26, x0 + 36.9f, 0.9f, z0 + 28, 0x2F5A7A);
       }
+      add_box(s, ns ? x0 + 12 : x0, z0 + 14, x0 + 64, z0 + 64, 100);
     } else {
       mb_ground(b, x0, z0, x0 + 64, z0 + 64, -0.8f, 0x3C6E8F);
+      add_box(s, ns ? x0 + 12 : x0, z0, x0 + 64, z0 + 64, 100);
     }
+    if (ns && cz > WATER_Z) {   /* Svinesund bridge deck: railings and piers */
+      mb_box(b, x0 + 0.1f, 0, z0, x0 + 0.4f, 1.1f, z0 + 64, 0x9A9A96); mb_box(b, x0 + 11.6f, 0, z0, x0 + 11.9f, 1.1f, z0 + 64, 0x9A9A96);
+      mb_box(b, x0, -0.6f, z0, x0 + 12, 0.0f, z0 + 64, 0x8A877F);
+      mb_box(b, x0 + 4, -3, z0 + 30, x0 + 8, -0.6f, z0 + 34, 0x77746C);
+      add_box(s, x0 - 1, z0, x0 + 0.4f, z0 + 64, 1.1f); add_box(s, x0 + 11.6f, z0, x0 + 13, z0 + 64, 1.1f);
+    }
+  } else if (k == K_CUSTOMS) {
+    mb_ground(b, x0, z0, x0 + 64, z0 + 64, 0, GRASS);
   } else if (k == K_RIVER) {
     gen_river(s, b, cx, cz, x0, z0, &r);
   } else {
@@ -520,6 +562,7 @@ static void gen_chunk(Slot *s) {
   case K_PARK: gen_park(s, b, x0, z0, &r); break;
   case K_POLICE: gen_police(s, b, x0, z0); break;
   case K_CHURCH: gen_church(s, b, x0, z0, &r); break;
+  case K_CUSTOMS: gen_customs(s, b, x0, z0); break;
   case K_FOREST: gen_nature(s, b, cx, cz, x0, z0, 0, &r); break;
   case K_FIELD: gen_nature(s, b, cx, cz, x0, z0, 1, &r); break;
   default: break;
@@ -561,11 +604,11 @@ static void build_lod(void) {
   MeshB b = {0};
   int cx, cz;
   static const uint32_t WC[6] = {0xA83A2C, 0xE2BE58, 0xF0EDE4, 0xC99D56, 0x7F9BA6, 0x6E8B5B};
-  for (cz = -LOD_R; cz <= WATER_Z + 2; cz++) for (cx = -LOD_R; cx <= LOD_R; cx++) {
+  for (cz = -LOD_R; cz <= SWEDEN_Z + 6; cz++) for (cx = -LOD_R; cx <= LOD_R; cx++) {
     float x0 = cx * CHUNK, z0 = cz * CHUNK;
     int k = world_kind(cx, cz);
     uint32_t h = hash2(cx * 3 + 1, cz * 5 + 2);
-    if (k == K_WATER) { mb_ground(&b, x0, z0, x0 + 64, z0 + 64, -0.8f, 0x3C6E8F); continue; }
+    if (k == K_WATER) { mb_ground(&b, x0, z0, x0 + 64, z0 + 64, -0.8f, 0x3C6E8F); if (world_ns(cx, cz)) mb_box(&b, x0, -0.6f, z0, x0 + 12, 0.03f, z0 + 64, 0x8A877F); continue; }
     uint32_t g = k == K_FOREST ? 0x46703A : k == K_FIELD ? 0xA2A655 : (k == K_SHOPS || k == K_FLATS || k == K_POLICE) ? 0x8E8C84 : 0x6E9A4E;
     mb_ground(&b, x0, z0, x0 + 64, z0 + 64, 0, g);
     if (world_ns(cx, cz)) mb_ground(&b, x0, z0, x0 + 12, z0 + 64, 0.03f, 0x4A4D52);
@@ -591,6 +634,8 @@ void world_draw_lod(M4 view) {
   glMatrixMode(GL_MODELVIEW);
   glLoadMatrixf(view.m);
   model_draw(&lod);
+  model_draw(&M_FORTRESS);   /* landmarks far away too */
+  glDisable(GL_CULL_FACE); model_draw(&M_ARCH); glEnable(GL_CULL_FACE);
 }
 int world_lod_verts(void) { return lod.n; }
 
@@ -681,6 +726,7 @@ void world_draw(M4 view, V3 eye, float yaw, float hfov) {
   glMatrixMode(GL_MODELVIEW);
   glLoadMatrixf(view.m);
   if (dist2d(FORT_X, FORT_Z, eye.x, eye.z) < G.fog_end + FORT_R + 40) model_draw(&M_FORTRESS);   /* always loaded: it's a landmark */
+  glDisable(GL_CULL_FACE); model_draw(&M_ARCH); glEnable(GL_CULL_FACE);   /* Svinesund bridge arch, seen from all over town */
   for (i = 0; i < NSLOT; i++) {
     Slot *s = &slots[i];
     if (s->state != SL_LIVE) continue;
@@ -714,8 +760,6 @@ void world_draw_night(M4 view, V3 eye, float yaw, float hfov) {
    live (set by this thread) are used, so the worker thread can never be half way through one. */
 int world_collide(float *x, float *z, float r, float feet) {
   int hits = 0, dx, dz, i, pcx = cfloor(*x), pcz = cfloor(*z);
-  float edge = WATER_Z * CHUNK + 13.6f - r;
-  if (*z > edge) { *z = edge; hits++; }
   {   /* Fredriksten's hill */
     float dx = *x - FORT_X, dz = *z - FORT_Z, d = sqrtf(dx * dx + dz * dz), rr = FORT_R + r;
     if (d < rr && d > 1e-4f) { *x = FORT_X + dx / d * rr; *z = FORT_Z + dz / d * rr; hits++; }

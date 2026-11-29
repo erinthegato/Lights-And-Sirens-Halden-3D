@@ -17,7 +17,13 @@
 #define SKY_RGB 0xA9C4D8
 #define WATER_Z 4             /* chunk rows from here south are the fjord (Iddefjorden) */
 
-enum { K_WATER, K_FOREST, K_FIELD, K_HOUSES, K_FLATS, K_SHOPS, K_PARK, K_POLICE, K_CHURCH, K_RIVER, K_FORTRESS };
+enum { K_WATER, K_FOREST, K_FIELD, K_HOUSES, K_FLATS, K_SHOPS, K_PARK, K_POLICE, K_CHURCH, K_RIVER, K_FORTRESS, K_CUSTOMS };
+/* Svinesund: the E6 leaves town at the east edge (chunk column 6), crosses the fjord on a bridge and reaches
+   the Swedish side at chunk row 10, where the customs station is */
+#define BORDER_CX 6
+#define SWEDEN_Z 10
+#define BOOTH_X (BORDER_CX * CHUNK + 6.0f)
+#define BOOTH_Z (SWEDEN_Z * CHUNK + 33.0f)
 /* Halden landmarks: the Tista river runs south through one column of chunks into the fjord,
    crossed by a bridge on every east-west road; Fredriksten fortress sits on its hill east of the centre */
 #define RIVER_CX (-2)
@@ -95,15 +101,15 @@ M4 panel_matrix(M4 base, float w, float h, float cw, float ch);
 typedef struct { Model part[5]; } PedParts;   /* body, left leg, right leg, left arm, right arm */
 extern PedParts PED_PARTS[PED_VARIANTS], OFFICER_PARTS;
 extern Model M_PED[PED_VARIANTS], M_CAR[CAR_COLORS], M_POLICE, M_POD_ON, M_POD_OFF;
-extern Model M_BUS, M_BIKE, M_FERRY, M_UNMARKED, M_DOG, M_PRINTER, M_CROWBAR, M_EVMARKER, M_BAG, M_SPIKES, M_FORTRESS, M_OFFICER, M_VAN, M_TOW, M_COCKPIT, M_WHEEL, M_LAPTOP, M_RADAR, M_RADIO, M_PHONE, M_NOTEBOOK, M_IDCARD, M_MARKER, M_HANDS;
+extern Model M_ARCH, M_HELI, M_ROTOR, M_BUS, M_BIKE, M_FERRY, M_UNMARKED, M_DOG, M_PRINTER, M_CROWBAR, M_EVMARKER, M_BAG, M_SPIKES, M_FORTRESS, M_OFFICER, M_VAN, M_TOW, M_COCKPIT, M_WHEEL, M_LAPTOP, M_RADAR, M_RADIO, M_PHONE, M_NOTEBOOK, M_IDCARD, M_MARKER, M_HANDS;
 void models_init(void);
 
 /* ---------------- people, vehicles, reports and court (records.c) ---------------- */
 enum { CH_THEFT, CH_BURGLARY, CH_ASSAULT, CH_DRUGS, CH_KNIFE, CH_DUI, CH_FLEEING,
-       CH_VANDALISM, CH_NOLICENCE, CH_STOLENCAR, CH_SPEEDING, CH_WARRANT, CH_COUNT };
+       CH_VANDALISM, CH_NOLICENCE, CH_STOLENCAR, CH_SPEEDING, CH_WARRANT, CH_SMUGGLING, CH_COUNT };
 typedef struct { const char *name; const char *law; int severity; int fine; int max_days; int forelegg; } ChargeDef;
 extern const ChargeDef CHARGES[CH_COUNT];
-enum { IT_STOLEN = 1, IT_DRUGS = 2, IT_KNIFE = 4, IT_TOOLS = 8 };
+enum { IT_STOLEN = 1, IT_DRUGS = 2, IT_KNIFE = 4, IT_TOOLS = 8, IT_SMUGGLE = 16 };
 enum { LIC_VALID, LIC_EXPIRED, LIC_SUSPENDED, LIC_NONE };
 
 typedef struct {
@@ -115,7 +121,7 @@ typedef struct {
   int16_t id;
   uint8_t exhibits, nervous;        /* evidence bagged against them (EXH_ bits); asked questions made them nervous */
 } Person;
-enum { EXH_CROWBAR = 1, EXH_PRINTS = 2, EXH_GOODS = 4, EXH_STATEMENT = 8, EXH_BREATH = 16, EXH_RADAR = 32 };
+enum { EXH_CROWBAR = 1, EXH_PRINTS = 2, EXH_GOODS = 4, EXH_STATEMENT = 8, EXH_BREATH = 16, EXH_RADAR = 32, EXH_PHOTO = 64 };
 typedef struct {
   char plate[10];
   int16_t model, color, owner;     /* owner = person */
@@ -155,7 +161,7 @@ extern const char *CAR_MODELS[5];
 extern const char *CAR_COLOR_NAMES[CAR_COLORS];
 
 /* ---------------- actors ---------------- */
-enum { PS_WALK, PS_STOPPED, PS_FLEE, PS_CUFFED, PS_ESCORT, PS_IDLE, PS_DOWN, PS_OFFICER };
+enum { PS_WALK, PS_STOPPED, PS_FLEE, PS_CUFFED, PS_ESCORT, PS_IDLE, PS_DOWN, PS_OFFICER, PS_HIDE, PS_SURRENDER };
 typedef struct {
   int active, state, person, variant, callout;
   V3 p; float yaw, speed, timer, side;
@@ -165,6 +171,8 @@ typedef struct {
   float anim, moving;                 /* walk cycle */
   int role;                           /* 0 none, 1 victim, 2 missing person, 3 driver at an accident */
   int partner;                        /* your ride-along partner */
+  int sit;                            /* sitting on a bench (town life) */
+  float close_t;                      /* fleeing: how long the officer has been right on them */
 } Ped;
 enum { CS_DRIVE, CS_PULLING, CS_STOPPED, CS_PARKED, CS_FLEE, CS_SPIN };
 typedef struct {
@@ -182,7 +190,7 @@ typedef struct { int active; float x, z, yaw, t; } Spike;
 enum { SV_NONE, SV_BACKUP, SV_VAN, SV_TOW, SV_BUS, SV_BIKE };   /* 1-3 come when called; buses and bikes are town life */
 #define IS_SERVICE(c) ((c)->kind >= SV_BACKUP && (c)->kind <= SV_TOW)
 enum { SVS_DRIVING, SVS_ON_SCENE, SVS_LEAVING };
-#define MAX_PEDS 22
+#define MAX_PEDS 28
 #define MAX_CARS 12
 void actors_init(void);
 void actors_update(float dt);
@@ -215,6 +223,13 @@ void audio_chirp(void);
 void audio_horn(int on);
 void audio_set_rain(float amount);
 void audio_set_ambient(float birds, float gulls, float hum);
+void audio_set_skid(float amount);
+void tutorial_update(float dt);
+void heli_call(void);
+void heli_update(float dt);
+void heli_draw(M4 view);
+void audio_set_heli(float amount);
+void take_photo(void);
 void audio_set_volume(float master, float voice);
 void settings_load(const char *dir);
 void settings_save(const char *dir);
@@ -252,7 +267,7 @@ enum { MODE_LOADING, MODE_PLAY, MODE_PAUSE };
 enum { EQ_HANDS, EQ_RADAR, EQ_PHONE, EQ_COUNT };
 enum { OPT_ID, OPT_SEARCH, OPT_BREATH, OPT_FINE, OPT_WARN, OPT_ARREST, OPT_ORDER_OUT,
        OPT_RELEASE, OPT_PLATE, OPT_ESCORT, OPT_CLOSE, OPT_ASK, OPT_Q_GOING, OPT_Q_FROM, OPT_Q_ILLEGAL,
-       OPT_Q_DRINK, OPT_Q_SAW, OPT_BACK, OPT_STATEMENT, OPT_RESOLVE, OPT_SAVE, OPT_HANDOVER, OPT_TEAR, OPT_PARTNER, OPT_CAR, OPT_SNIFF, OPT_COUNT };
+       OPT_Q_DRINK, OPT_Q_SAW, OPT_BACK, OPT_STATEMENT, OPT_RESOLVE, OPT_SAVE, OPT_HANDOVER, OPT_TEAR, OPT_PARTNER, OPT_CAR, OPT_SNIFF, OPT_ENDSHIFT, OPT_COUNT };
 enum { MDT_HOME, MDT_PERSONS, MDT_VEHICLES, MDT_REPORTS, MDT_COURT, MDT_BOOKING, MDT_PAGES };
 enum { CO_NONE, CO_SHOPLIFT, CO_ASSAULT, CO_SUSPICIOUS, CO_SPEEDER, CO_STOLEN, CO_DUI,
        CO_BURGLARY, CO_DOMESTIC, CO_ACCIDENT, CO_MISSING, CO_TYPES };
@@ -265,14 +280,14 @@ typedef struct {
   int escort, custody;                    /* ped being walked in cuffs / person on the back seat */
   float radar_t; int radar_kmh;
 } Player;
-typedef struct { V3 p; float yaw, speed, steer; int lights, siren, tone; int veh; float flash, damage, repair_t; } Patrol;
+typedef struct { V3 p; float yaw, speed, steer; int lights, siren, tone; int veh; float flash, damage, repair_t, slide, horn_t; } Patrol;   /* slide: sideways speed */
 typedef struct {
   int open, kind, target, mode;           /* kind 0 = pedestrian, 1 = driver, 2 = shift report; mode 1 = questions */
   int nopt, opt[OPT_COUNT], sel;
   char note[6][34]; int nnote;
 } Notebook;
 typedef struct { int state, type, ped, car, ped2, car2; float x, z, t; char text[48]; char where[28]; } Callout;
-typedef struct { int active, type, person; float x, z, yaw; } Exhibit;   /* evidence lying at a scene */
+typedef struct { int active, type, person, photo; float x, z, yaw; } Exhibit;   /* evidence lying at a scene */
 #define MAX_EXHIBITS 6
 
 typedef struct { int invert, look, gesture, volume, voice, quality, rear; } Settings;   /* pause menu */
@@ -299,6 +314,10 @@ typedef struct {
   Settings set; int set_sel;
   int partner_on, partner_ped, partner_in_car; float chat_t; char chat[48];   /* ride-along partner and what they say */
   float ferry_x, ferry_dir;
+  int tut_step; float tut_t;
+  int day, money, shift_start_conv, shift_start_fines; float day_t;     /* multi-day career: pay, days off */
+  float heli_t, heli_cool; V3 heli_p; int heli_kind, heli_idx;            /* helicopter: what it follows (1 ped, 2 car) */
+  int photos; float flash_t;                                            /* phone camera */                             /* police helicopter overhead */                                            /* tutorial shift (first day) */
   int car_type, dog_on; V3 dog_p; float dog_yaw, dog_anim;               /* 0 patrol, 1 unmarked, 2 van, 3 dog unit */
   int show_stats, quality; float fps, slow_t, fast_t;
   float fog_end, detail_dist;             /* lowered automatically if the Vita can't keep up */
@@ -332,6 +351,8 @@ M4 laptop_local(void);
 M4 terminal_world(void);          /* the MDT in use: car laptop, or the booking desk terminal */
 int near_desk(void);
 void notebook_open_report(void);
+void end_shift(void);
+int world_sweden(int cx, int cz);
 void callout_update(float dt);
 int exhibit_target(void);
 void exhibit_collect(int i);

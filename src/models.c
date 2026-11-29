@@ -5,7 +5,7 @@
 
 PedParts PED_PARTS[PED_VARIANTS], OFFICER_PARTS;
 Model M_PED[PED_VARIANTS], M_CAR[CAR_COLORS], M_POLICE, M_POD_ON, M_POD_OFF;
-Model M_BUS, M_BIKE, M_FERRY, M_UNMARKED, M_DOG, M_PRINTER, M_CROWBAR, M_EVMARKER, M_BAG, M_SPIKES, M_FORTRESS, M_OFFICER, M_VAN, M_TOW, M_COCKPIT, M_WHEEL, M_LAPTOP, M_RADAR, M_RADIO, M_PHONE, M_NOTEBOOK, M_IDCARD, M_MARKER, M_HANDS;
+Model M_ARCH, M_HELI, M_ROTOR, M_BUS, M_BIKE, M_FERRY, M_UNMARKED, M_DOG, M_PRINTER, M_CROWBAR, M_EVMARKER, M_BAG, M_SPIKES, M_FORTRESS, M_OFFICER, M_VAN, M_TOW, M_COCKPIT, M_WHEEL, M_LAPTOP, M_RADAR, M_RADIO, M_PHONE, M_NOTEBOOK, M_IDCARD, M_MARKER, M_HANDS;
 
 static Model done(MeshB *b) { Model m = model_upload(b); mb_free(b); return m; }
 
@@ -193,6 +193,15 @@ void models_init(void) {
     mb_box(&b, -0.8f, 4.0f, 1, 0.8f, 6.5f, 3, 0x1F4E8C);
     mb_text(&b, 2, 4.52f, 0, 1.3f, 0.09f, "HALDEN", 0x1F4E8C); mb_text(&b, 3, -4.52f, 0, 1.3f, 0.09f, "HALDEN", 0x1F4E8C);
     M_FERRY = done(&b);
+    /* police helicopter */
+    mb_box(&b, -0.9f, -0.9f, -2.2f, 0.9f, 0.6f, 1.2f, 0x1B3A6B); mb_box(&b, -0.85f, -0.3f, -2.6f, 0.85f, 0.5f, -2.2f, 0x26313C);
+    mb_box(&b, -0.25f, -0.2f, 1.2f, 0.25f, 0.3f, 6.0f, 0xF2F2EE); mb_box(&b, -0.05f, 0.3f, 5.4f, 0.05f, 1.4f, 6.0f, 0x1B3A6B);
+    mb_box(&b, -1.0f, -1.3f, -1.6f, -0.9f, -1.2f, 1.0f, 0x2A2C30); mb_box(&b, 0.9f, -1.3f, -1.6f, 1.0f, -1.2f, 1.0f, 0x2A2C30);
+    mb_box(&b, -0.2f, 0.6f, -0.3f, 0.2f, 0.9f, 0.3f, 0x2A2C30);
+    mb_text(&b, 2, 0.91f, -0.5f, 0.2f, 0.05f, "POLITI", 0xF2C21B); mb_text(&b, 3, -0.91f, -0.5f, 0.2f, 0.05f, "POLITI", 0xF2C21B);
+    M_HELI = done(&b);
+    mb_box(&b, -5.5f, 0.9f, -0.15f, 5.5f, 0.95f, 0.15f, 0x2A2C30); mb_box(&b, -0.15f, 0.9f, -5.5f, 0.15f, 0.95f, 5.5f, 0x2A2C30);
+    M_ROTOR = done(&b);
   }
   /* police officer: dark uniform, yellow high-vis vest, cap */
   ped(&b, 0x1F2533, 0x1F2533, 0xE2BC98, 0x2B1E14); officer_extras(&b); M_OFFICER = done(&b);
@@ -278,6 +287,21 @@ void models_init(void) {
   mb_cone(&b, 0, 0, 0, 0.45f, 0.12f, 0xF2C21B, 4);
   M_MARKER = done(&b);
   fortress(&b); M_FORTRESS = done(&b);
+  { /* the Svinesund bridge arch: a concrete arch springing from both shores, over the deck */
+    int k; float cx = BORDER_CX * CHUNK + 6, z0 = WATER_Z * CHUNK + 40, z1 = SWEDEN_Z * CHUNK - 10, zm = (z0 + z1) * 0.5f, span = (z1 - z0) * 0.5f;
+    for (k = 0; k < 24; k++) {
+      float a0 = PI * k / 24, a1 = PI * (k + 1) / 24;
+      float za = zm - cosf(a0) * span, zb = zm - cosf(a1) * span, ya = sinf(a0) * 62 - 8, yb = sinf(a1) * 62 - 8;
+      V3 p0 = v3(cx - 3.0f, ya, za), p1 = v3(cx - 3.0f, yb, zb), q0 = v3(cx + 3.0f, ya, za), q1 = v3(cx + 3.0f, yb, zb);
+      V3 u0 = v3(cx - 3.0f, ya + 5, za), u1 = v3(cx - 3.0f, yb + 5, zb), w0 = v3(cx + 3.0f, ya + 5, za), w1 = v3(cx + 3.0f, yb + 5, zb);
+      mb_quad(&b, u0, u1, w1, w0, 0xC9C6BE);   /* top */
+      mb_quad(&b, p0, q0, q1, p1, 0xA9A69E);   /* underside */
+      mb_quad(&b, q0, w0, w1, q1, 0xBDBAB2);   /* east face */
+      mb_quad(&b, p1, u1, u0, p0, 0xBDBAB2);   /* west face */
+      if (k % 3 == 1 && ya > 4) mb_box(&b, cx - 0.3f, 0.0f, za - 0.3f, cx + 0.3f, ya, za + 0.3f, 0xA9A69E);   /* hangers to the deck */
+    }
+  }
+  M_ARCH = done(&b);
   { int k; mb_box(&b, -2.2f, 0, -0.2f, 2.2f, 0.06f, 0.2f, 0x1A1A1A);   /* spike strip across a lane */
     for (k = 0; k < 22; k++) mb_cone(&b, -2.1f + k * 0.2f, 0, 0.06f, 0.05f, 0.1f, 0x9A9A9A, 3);
     M_SPIKES = done(&b); }

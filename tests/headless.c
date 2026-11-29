@@ -67,6 +67,8 @@ int main(int argc, char **argv) {
 
   clock_t t0 = clock();
   game_init("save_test");
+  CHECK(G.tut_step == 1 && G.partner_on, "first shift starts the tutorial with a partner");
+  G.tut_step = 0; G.partner_on = 0;
   world_flush();
   frames(3);
   CHECK(G.mode == MODE_PLAY, "loads into the shift (%d chunks live)", world_live());
@@ -157,6 +159,7 @@ int main(int argc, char **argv) {
   back_swipe(0.3f, 0.5f, 0.75f, 0.5f);
   CHECK(G.pc.tone == 1, "rear swipe right: next siren tone (yelp)");
   frames(8); shot("10_lights");
+  { int k3; for (k3 = 0; k3 < MAX_CARS; k3++) G.cars[k3].active = 0; }
   in.buttons |= BTN_R; frames(90); in.buttons &= ~BTN_R;
   CHECK(G.pc.speed > 10, "the patrol car drives (%.0f km/h)", G.pc.speed * 3.6f);
   shot("11_driving");
@@ -461,6 +464,82 @@ int main(int argc, char **argv) {
     press(BTN_LEFT);
     in.buttons = BTN_START; frames(1); in.buttons = 0; frames(1);
     G.partner_on = 0; G.car_type = 0; frames(2);
+  }
+
+  /* driving feel, suspects, helicopter, photos, Svinesund customs, the working week */
+  {
+    int k2, t; for (k2 = 0; k2 < MAX_CARS; k2++) G.cars[k2].active = 0;
+    for (k2 = 0; k2 < MAX_PEDS; k2++) G.peds[k2].active = 0;
+    G.pl.escort = G.pl.custody = -1;
+    /* handbrake turn */
+    G.pc.p = v3(icx(1) + 4, 0, icz(-1) + 50); G.pc.yaw = 0; G.pc.speed = 15; G.pc.slide = 0; G.pl.p = G.pc.p; G.pl.in_car = 1; G.pl.yaw = 0;
+    ensure_loaded();
+    in.lx = 1; in.buttons = BTN_SQUARE; float maxs = 0;
+    for (t = 0; t < 30; t++) { frames(1); if (fabsf(G.pc.slide) > maxs) maxs = fabsf(G.pc.slide); }
+    in.lx = 0; in.buttons = 0;
+    CHECK(maxs > 2.0f, "handbrake + steering slides the car (%.1f m/s sideways)", maxs);
+    G.pc.speed = 0; G.pc.slide = 0; frames(2); press(BTN_TRIANGLE);
+    /* a runner who is caught up with gives up */
+    G.pl.p = v3(icx(1) + 2, 0, icz(-1) + 30); ensure_loaded();
+    int r = ped_spawn_at(G.pl.p.x + 1.5f, G.pl.p.z, person_new(0), 0);
+    G.peds[r].state = PS_FLEE; ped_start_flee(&G.peds[r]);
+    for (t = 0; t < 30 * 6 && G.peds[r].state == PS_FLEE; t++) { G.pl.p = v3(G.peds[r].p.x - 1.5f, 0, G.peds[r].p.z); frames(1); }
+    CHECK(G.peds[r].state == PS_SURRENDER, "a runner you stay right behind gives up");
+    face(G.peds[r].p.x, G.peds[r].p.z); frames(2); shot("43_surrender");
+    G.peds[r].active = 0;
+    /* town is busier: people loiter at shops and sit in parks */
+    for (t = 0; t < 30 * 20; t++) frames(1);
+    int loit = 0; for (k2 = 0; k2 < MAX_PEDS; k2++) loit += G.peds[k2].active && G.peds[k2].state == PS_IDLE;
+    CHECK(loit > 0, "people stand around at shops and sit on benches (%d)", loit);
+    /* helicopter follows a runner */
+    r = ped_spawn_at(G.pl.p.x + 30, G.pl.p.z, person_new(0), 0);
+    G.peds[r].state = PS_FLEE; ped_start_flee(&G.peds[r]);
+    heli_call();
+    for (t = 0; t < 30 * 12; t++) { frames(1); G.peds[r].close_t = 0; }
+    CHECK(G.heli_t > 0 && G.heli_kind == 1, "the helicopter follows the runner (heli %.0f kind %d, runner state %d active %d)", G.heli_t, G.heli_kind, G.peds[r].state, G.peds[r].active);
+    G.pl.pitch = 0.5f; face(G.heli_p.x, G.heli_p.z); G.pl.pitch = 0.45f; frames(1); shot("44_helicopter");
+    G.heli_t = 0; G.peds[r].active = 0;
+    /* phone camera */
+    int pc0 = G.photos; G.pl.equip = EQ_PHONE; frames(20);
+    press(BTN_R);
+    CHECK(G.photos == pc0 + 1, "R with the phone up takes a photo");
+    G.pl.equip = EQ_HANDS;
+    /* Svinesund: customs check on a smuggler */
+    G.pl.p = v3(BOOTH_X + 2, 0, BOOTH_Z); ensure_loaded();
+    CHECK(world_kind(BORDER_CX, SWEDEN_Z) == K_CUSTOMS && world_ns(BORDER_CX, 7), "E6 bridge over Svinesund to the customs station");
+    int sm = car_spawn_near(BOOTH_X, BOOTH_Z, 0, 900, 0);
+    if (sm >= 0) {
+      Car *c = &G.cars[sm];
+      c->d = 2; c->ix = BORDER_CX; c->iz = SWEDEN_Z + 1; c->phase = 0; c->yaw = PI; c->kind = 0; c->pull_t = 0;
+      c->p = v3(BOOTH_X - 2, 0, BOOTH_Z - 30); c->speed = c->cruise = 10;
+      c->tx = icx(BORDER_CX) - 2; c->tz = icz(SWEDEN_Z + 1) - 7;
+      PERS[c->driver].items |= IT_SMUGGLE; PERS[c->driver].truth |= 1 << CH_SMUGGLING;
+      for (t = 0; t < 30 * 10 && c->state != CS_STOPPED; t++) frames(1);
+      CHECK(c->state == CS_STOPPED, "border traffic stops at the booth for a check");
+      float fx = fwdx(c->yaw), fz = fwdz(c->yaw);
+      G.pl.p = v3(c->p.x + fz * 1.9f, 0, c->p.z - fx * 1.9f); face(c->p.x, c->p.z); frames(2);
+      press(BTN_CROSS);
+      select_opt(OPT_SEARCH); press(BTN_CROSS);
+      CHECK(PERS[c->driver].evid & (1 << CH_SMUGGLING), "searching the car finds smuggled spirits");
+      frames(3); shot("45_customs");
+      select_opt(OPT_WARN); press(BTN_CROSS);
+    }
+    G.pl.p = v3(BOOTH_X - 10, 0, (WATER_Z + 2) * CHUNK); ensure_loaded(); face(BOOTH_X - 2, (WATER_Z + 4) * CHUNK); G.pl.pitch = 0.25f; frames(1); shot("46_svinesund");
+    G.pl.p = v3(BOOTH_X - 260, 0, 470); world_update(G.pl.p.x, G.pl.p.z); world_flush(); face(BOOTH_X, 470); G.pl.pitch = 0.12f; G.quality = 2; G.fps = 30; frames(1); shot("47_arch_side");
+    /* tutorial: steps move on as you do them */
+    G.tut_step = 1; G.pl.in_car = 0; G.pl.p = v3(G.pc.p.x - 3, 0, G.pc.p.z); frames(3);
+    CHECK(G.tut_step == 2, "tutorial: walked out to the car");
+    back_tap(1); frames(2);
+    CHECK(G.tut_step == 3, "tutorial: sprint");
+    G.pl.p = v3(G.pc.p.x - 1.6f, 0, G.pc.p.z); press(BTN_TRIANGLE); frames(2);
+    CHECK(G.tut_step == 4 && G.chat_t > 0, "tutorial: in the car, partner explains the lights");
+    G.tut_step = 0; G.pc.lights = 0; press(BTN_TRIANGLE); G.partner_on = 0; frames(2);
+    /* end the shift: paid, next morning */
+    int day0 = G.day, money0 = G.money;
+    G.pl.p = v3(LOCKER_X, 0, LOCKER_Z - 1.5f); ensure_loaded(); face(LOCKER_X, LOCKER_Z + 2);
+    press(BTN_CROSS); select_opt(OPT_ENDSHIFT); press(BTN_CROSS);
+    CHECK(G.day > day0 && G.money > money0 && (int)env_hours() == 8, "end of shift: paid %d kr, day %d at 08:00", G.money - money0, G.day);
+    frames(100);
   }
 
   /* conversations, new callouts, evidence */

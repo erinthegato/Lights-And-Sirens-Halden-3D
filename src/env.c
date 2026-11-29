@@ -154,6 +154,13 @@ void env_draw_lights(M4 view) {
     if (right || haz) { glow(car_point(c->p, c->yaw, 0.85f, 0.78f, -2.3f), cr, cu, 0.25f, 1, 0.55f, 0.05f, 0.9f); glow(car_point(c->p, c->yaw, 0.85f, 0.78f, 2.3f), cr, cu, 0.25f, 1, 0.55f, 0.05f, 0.9f); }
     if (left || haz) { glow(car_point(c->p, c->yaw, -0.85f, 0.78f, -2.3f), cr, cu, 0.25f, 1, 0.55f, 0.05f, 0.9f); glow(car_point(c->p, c->yaw, -0.85f, 0.78f, 2.3f), cr, cu, 0.25f, 1, 0.55f, 0.05f, 0.9f); }
   }
+  if (G.heli_t > 0 && night > 0.2f) {   /* helicopter searchlight */
+    float tx = G.heli_p.x, tz = G.heli_p.z;
+    if (G.heli_kind == 1 && G.heli_idx >= 0) { tx = G.peds[G.heli_idx].p.x; tz = G.peds[G.heli_idx].p.z; }
+    if (G.heli_kind == 2 && G.heli_idx >= 0) { tx = G.cars[G.heli_idx].p.x; tz = G.cars[G.heli_idx].p.z; }
+    glow(v3(tx, 0.08f, tz), gx, gz, 9.0f, 0.95f, 0.97f, 1, 0.45f * night);
+    glow(G.heli_p, cr, cu, 1.2f, 1, 1, 1, night);
+  }
   if (G.pc.lights) {   /* blue lights, also visible by day */
     float ph = fmodf(G.pc.flash * 1.6f, 1.0f), fl = fmodf(G.pc.flash * 12.0f, 1.0f);
     int on_l = ph < 0.5f && fl < 0.55f, on_r = ph >= 0.5f && fl < 0.55f;

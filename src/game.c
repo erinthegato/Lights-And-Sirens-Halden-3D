@@ -38,7 +38,9 @@ void game_init(const char *data_dir) {
   G.pl.p = v3(LOCKER_X, 0, LOCKER_Z - 2.2f); G.pl.yaw = 0.6f; G.pl.stamina = 1;   /* shift starts in the locker room */
   G.pl.escort = G.pl.custody = -1;
   G.check_person = G.card_person = -1;
-  G.partner_ped = -1;
+  G.partner_ped = -1; G.day = 1;
+  { char path[200]; FILE *f; snprintf(path, sizeof path, "%s/records.dat", data_dir);
+    if ((f = fopen(path, "rb"))) fclose(f); else { G.tut_step = 1; G.partner_on = 1; } }   /* first shift: tutorial */
   records_load(data_dir);          /* records, cases and the saved shift (clock, weather, positions) */
   G.callout_timer = 25;
   G.mode = MODE_LOADING;
@@ -106,6 +108,7 @@ void game_frame(const Input *in, float dt) {
   if (G.card_t > 0) G.card_t -= dt;
   if (G.ticket.active) { G.ticket.t += dt; if (G.ticket.state && G.ticket.t > 4.0f) { G.ticket.active = 0; if (G.nb.open) G.nb.sel = 0; } if (!G.nb.open && G.ticket.state == 0) G.ticket.active = 0; }
   if (G.status_t > 0) G.status_t -= dt;
+  if (G.day_t > 0) G.day_t -= dt;
   if (G.cam_shake > 0) G.cam_shake = fmaxf(0, G.cam_shake - dt * 1.5f);
   if (G.check_person >= 0 && (G.check_t -= dt) <= 0) name_check_answer();
   G.pc.flash += dt;
@@ -118,6 +121,9 @@ void game_frame(const Input *in, float dt) {
     audio_set_ambient(G.pl.in_car ? 0 : clampf((day - 0.6f) * 2.5f, 0, 1) * (env_weather() >= 2 ? 0.2f : 1.0f) * inside,
                       G.pl.in_car ? 0 : clampf((G.pl.p.z - 180) / 80, 0, 1) * inside, nc * 0.04f * inside); }
   dog_update(dt);
+  tutorial_update(dt);
+  heli_update(dt);
+  if (G.flash_t > 0) G.flash_t -= dt;
   court_update(G.time);
   world_update(G.pl.p.x, G.pl.p.z);
   ui_touch_end_frame(in);
@@ -217,6 +223,7 @@ void game_render(void) {
   actors_draw(G.view);
   draw_patrol_car(G.view);
   career_draw(G.view);
+  heli_draw(G.view);
   ui_pass = 0;
   int screens = pl->in_car || dist2d(pl->p.x, pl->p.z, DESK_X, DESK_Z) < 30;
   if (screens) ui_draw_world_screens(G.view);

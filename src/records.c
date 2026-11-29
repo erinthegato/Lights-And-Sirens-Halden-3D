@@ -27,6 +27,7 @@ const ChargeDef CHARGES[CH_COUNT] = {
   {"Vehicle theft", "Straffeloven", 2, 12000, 120, 0},
   {"Speeding", "Vegtrafikkloven", 0, 0, 0, 1},
   {"Outstanding warrant", "Straffeprosessloven", 2, 0, 90, 0},
+  {"Smuggling (customs)", "Tolloven", 1, 8000, 30, 1},
 };
 const char *CAR_MODELS[5] = {"Estate", "Hatchback", "Saloon", "SUV", "Small van"};
 const char *CAR_COLOR_NAMES[CAR_COLORS] = {"Silver", "Black", "Red", "Blue", "White", "Green", "Grey"};
@@ -92,6 +93,7 @@ int person_new(int kind) {
     if (p->age < 18) p->age = 18;
   }
   p->prior_cit = rnd(100) < 30 ? 1 + rnd(3) : 0;
+  if (kind == 1 && rnd(100) < 12) { p->items |= IT_SMUGGLE; p->truth |= 1 << CH_SMUGGLING; }   /* too much alcohol from Sweden */
   return i;
 }
 
@@ -226,7 +228,7 @@ void records_save(const char *dir) {
   float sh[16];
   env_get(sh);
   sh[4] = G.time; sh[5] = G.pl.p.x; sh[6] = G.pl.p.z; sh[7] = G.pl.yaw; sh[8] = (float)G.pl.in_car;
-  sh[9] = G.pc.p.x; sh[10] = G.pc.p.z; sh[11] = G.pc.yaw; sh[12] = (float)G.partner_on; sh[13] = (float)G.car_type; sh[14] = sh[15] = 0;
+  sh[9] = G.pc.p.x; sh[10] = G.pc.p.z; sh[11] = G.pc.yaw; sh[12] = (float)G.partner_on; sh[13] = (float)G.car_type; sh[14] = (float)G.day; sh[15] = (float)G.money;
   fwrite(sh, 4, 16, f);
   fclose(f);
 }
@@ -253,6 +255,7 @@ void records_load(const char *dir) {
     G.pl.p = v3(sh[5], 0, sh[6]); G.pl.yaw = sh[7];
     G.pc.p = v3(sh[9], 0, sh[10]); G.pc.yaw = sh[11];
     G.partner_on = sh[12] > 0.5f; G.car_type = (int)sh[13] & 3;
+    if (sh[14] >= 1) { G.day = (int)sh[14]; G.money = (int)sh[15]; }
     if (sh[8] > 0.5f) { G.pl.in_car = 1; G.pl.yaw = 0; G.pl.p = G.pc.p; }
   }
   for (i = 0; i < ncases; i++) if (CASES[i].status == CASE_PENDING && CASES[i].hearing_at > G.time + 400) CASES[i].hearing_at = G.time + 60 + i * 20;

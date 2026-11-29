@@ -177,6 +177,7 @@ void game_render(void) {
   if (G.cam_shake > 0) { yaw += (rand() % 100 - 50) * 0.0004f * G.cam_shake; pitch += (rand() % 100 - 50) * 0.0004f * G.cam_shake; }
   float aspect = (float)SCREEN_W / SCREEN_H;
   float fog_end = G.fog_end * env_fog_mult();
+  float haze = HAZE_END * env_fog_mult() * (0.6f + 0.2f * G.quality);
   G.proj = m4_persp(vfov, aspect, nearz, fog_end + 60);
   G.view = m4_mul(m4_rotx(-pitch), m4_mul(m4_roty(-yaw), m4_trans(-eye.x, -eye.y, -eye.z)));
   G.eye = eye; G.cam_yaw = yaw; G.hfov = 2 * atanf(tanf(vfov * 0.5f) * aspect);
@@ -193,11 +194,15 @@ void game_render(void) {
   glEnable(GL_FOG);
   glFogi(GL_FOG_MODE, GL_LINEAR);
   glFogf(GL_FOG_START, FOG_START * env_fog_mult());
-  glFogf(GL_FOG_END, fog_end);
+  glFogf(GL_FOG_END, haze);
   glFogfv(GL_FOG_COLOR, fogc);
 
   /* world first (depth 0.01..1), things in hand in front of everything (depth 0..0.01) */
-  glDepthRange(0.01, 1.0);
+  /* the far outline: its own projection starting where the loaded chunks end, at the back of the depth range */
+  glDepthRange(0.9, 1.0);
+  { M4 lp = m4_persp(vfov, aspect, fog_end * 0.95f, haze + 80); glMatrixMode(GL_PROJECTION); glLoadMatrixf(lp.m);
+    world_draw_lod(G.view); glMatrixMode(GL_PROJECTION); glLoadMatrixf(G.proj.m); }
+  glDepthRange(0.01, 0.9);
   world_draw(G.view, eye, yaw, G.hfov);
   actors_draw(G.view);
   draw_patrol_car(G.view);
@@ -206,7 +211,7 @@ void game_render(void) {
   if (screens) ui_draw_world_screens(G.view);
   glDepthRange(0.0, 0.01);
   ui_draw_viewmodel();
-  glDepthRange(0.01, 1.0);
+  glDepthRange(0.01, 0.9);
   env_draw_darken();                 /* night: darken everything drawn so far */
   if (env_ambient() < 0.62f) world_draw_night(G.view, eye, yaw, G.hfov);   /* lit windows */
   env_draw_lights(G.view);           /* then add lamps, headlights and blue lights */

@@ -554,8 +554,49 @@ static void *worker_main(void *arg) {
   return NULL;
 }
 
+/* ---------- far outline of the town: one cheap mesh drawn beyond the loaded chunks ---------- */
+static Model lod;
+#define LOD_R 12
+static void build_lod(void) {
+  MeshB b = {0};
+  int cx, cz;
+  static const uint32_t WC[6] = {0xA83A2C, 0xE2BE58, 0xF0EDE4, 0xC99D56, 0x7F9BA6, 0x6E8B5B};
+  for (cz = -LOD_R; cz <= WATER_Z + 2; cz++) for (cx = -LOD_R; cx <= LOD_R; cx++) {
+    float x0 = cx * CHUNK, z0 = cz * CHUNK;
+    int k = world_kind(cx, cz);
+    uint32_t h = hash2(cx * 3 + 1, cz * 5 + 2);
+    if (k == K_WATER) { mb_ground(&b, x0, z0, x0 + 64, z0 + 64, -0.8f, 0x3C6E8F); continue; }
+    uint32_t g = k == K_FOREST ? 0x46703A : k == K_FIELD ? 0xA2A655 : (k == K_SHOPS || k == K_FLATS || k == K_POLICE) ? 0x8E8C84 : 0x6E9A4E;
+    mb_ground(&b, x0, z0, x0 + 64, z0 + 64, 0, g);
+    if (world_ns(cx, cz)) mb_ground(&b, x0, z0, x0 + 12, z0 + 64, 0.03f, 0x4A4D52);
+    if (world_ew(cx, cz)) mb_ground(&b, x0, z0, x0 + 64, z0 + 12, 0.03f, 0x4A4D52);
+    switch (k) {
+    case K_HOUSES: { int i; for (i = 0; i < 4; i++) { float px = x0 + 20 + (i & 1) * 26, pz = z0 + 18 + (i >> 1) * 26;
+        uint32_t c = WC[(h >> (i * 3)) % 6]; mb_box(&b, px, 0, pz, px + 10, 6, pz + 8, c); mb_gable(&b, px, pz, px + 10, pz + 8, 6, 2.8f, 0x3B3B3E, c, 0); } break; }
+    case K_FLATS: mb_box(&b, x0 + 16, 0, z0 + 17, x0 + 60, 9 + (h % 3) * 3, z0 + 31, 0xC8C2B4); break;
+    case K_SHOPS: mb_box(&b, x0 + 13, 0, z0 + 13, x0 + 63, 7, z0 + 27, 0xD9C9A4); break;
+    case K_POLICE: mb_box(&b, x0 + 16, 0, z0 + 34, x0 + 60, 9.6f, z0 + 56, 0xEDEDE8); break;
+    case K_CHURCH: mb_box(&b, x0 + 24, 0, z0 + 26, x0 + 52, 8, z0 + 40, 0xA8553E); mb_box(&b, x0 + 17, 0, z0 + 29, x0 + 24, 19, z0 + 37, 0xA8553E); mb_cone(&b, x0 + 20.5f, z0 + 33, 19, 4.9f, 12, 0x4E7C6B, 4); break;
+    case K_PARK: mb_cone(&b, x0 + 25, z0 + 25, 0, 6, 9, 0x5E8F3F, 6); mb_cone(&b, x0 + 50, z0 + 48, 0, 6, 8, 0x5E8F3F, 6); break;
+    case K_FOREST: { int i; for (i = 0; i < 4; i++) mb_cone(&b, x0 + 22 + (i & 1) * 26, z0 + 22 + (i >> 1) * 26, 0, 11, 13 + (h >> i) % 5, 0x2E5A33, 5); break; }
+    case K_RIVER: mb_ground(&b, x0 + 16, z0 + 12, x0 + 60, z0 + 64, -1.0f, 0x3F6A7E); break;
+    default: break;
+    }
+  }
+  lod = model_upload(&b);
+  mb_free(&b);
+}
+
+void world_draw_lod(M4 view) {
+  glMatrixMode(GL_MODELVIEW);
+  glLoadMatrixf(view.m);
+  model_draw(&lod);
+}
+int world_lod_verts(void) { return lod.n; }
+
 void world_init(void) {
   memset(slots, 0, sizeof slots);
+  build_lod();
   running = 1;
   pthread_create(&worker, NULL, worker_main, NULL);
 }

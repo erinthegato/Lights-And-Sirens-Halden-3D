@@ -41,6 +41,9 @@ void world_init(void);
 void world_update(float px, float pz);
 void world_draw(M4 view, V3 eye, float yaw, float hfov);
 void world_draw_night(M4 view, V3 eye, float yaw, float hfov);
+void world_draw_lod(M4 view);
+int world_lod_verts(void);
+#define HAZE_END 480.0f      /* the visible distance; the far outline fills in beyond the loaded chunks */
 void quality_update(float dt);
 void world_flush(void);                /* wait until every queued chunk is built (loading / tests) */
 int world_ready_around(float px, float pz);

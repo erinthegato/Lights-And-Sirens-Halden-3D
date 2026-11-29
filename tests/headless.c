@@ -354,6 +354,81 @@ int main(int argc, char **argv) {
     G.pl.custody = -1; G.custody_remote = 0;
   }
 
+  /* conversations, new callouts, evidence */
+  {
+    int k2, t; for (k2 = 0; k2 < MAX_CARS; k2++) G.cars[k2].active = 0;
+    for (k2 = 0; k2 < MAX_PEDS; k2++) G.peds[k2].active = 0;
+    G.pl.escort = G.pl.custody = -1; G.co.state = 0;
+    G.pl.p = v3(icx(1) + 2, 0, icz(-1) + 30); ensure_loaded();
+    int pi = person_new(0); PERS[pi].items = IT_KNIFE; PERS[pi].truth = 1 << CH_KNIFE; PERS[pi].warrant = -1; PERS[pi].id = 5;
+    int q = ped_spawn_at(G.pl.p.x, G.pl.p.z - 1.6f, pi, 0); G.peds[q].will_flee = 0;
+    face(G.peds[q].p.x, G.peds[q].p.z); press(BTN_CROSS);
+    select_opt(OPT_ASK); press(BTN_CROSS);
+    CHECK(G.nb.mode == 1, "notebook: questions page");
+    select_opt(OPT_Q_ILLEGAL); press(BTN_CROSS);
+    printf("     answer: %s\n", G.nb.note[G.nb.nnote - 1]);
+    CHECK(G.nb.nnote >= 2, "the person answers");
+    frames(5); shot("31_questions");
+    select_opt(OPT_BACK); press(BTN_CROSS); select_opt(OPT_RELEASE); press(BTN_CROSS);
+    /* each new callout type spawns what it should */
+    int types[4] = {CO_BURGLARY, CO_DOMESTIC, CO_ACCIDENT, CO_MISSING}, ok[4] = {0};
+    for (k2 = 0; k2 < 4; k2++) {
+      int tries;
+      for (tries = 0; tries < 30 && !ok[k2]; tries++) {
+        G.co.state = 0; callout_offer();
+        if (G.co.state != 1) continue;
+        G.co.type = types[k2];
+        /* re-pick a fitting place for this type */
+        G.co.state = 0; { int r; for (r = 0; r < 50 && G.co.state != 1; r++) { srand(r * 77 + k2); callout_offer(); if (G.co.type != types[k2]) G.co.state = 0; } }
+        if (G.co.state != 1) continue;
+        callout_accept();
+        ok[k2] = G.co.state == 2 && G.co.ped >= 0;
+      }
+      CHECK(ok[k2], "callout type %d spawns its people", types[k2]);
+      if (types[k2] == CO_BURGLARY && ok[k2]) {
+        int e, n = 0; for (e = 0; e < MAX_EXHIBITS; e++) n += G.ex[e].active;
+        CHECK(n >= 2, "burglary scene has evidence lying around (%d)", n);
+        int sus = G.peds[G.co.ped].person;
+        for (e = 0; e < MAX_EXHIBITS; e++) if (G.ex[e].active) {
+          G.pl.p = v3(G.ex[e].x + 0.6f, 0, G.ex[e].z); face(G.ex[e].x, G.ex[e].z); G.pl.pitch = -0.7f;
+          world_update(G.pl.p.x, G.pl.p.z); world_flush(); frames(1);
+          if (G.ex[e].type == EXH_PRINTS) shot("32_evidence");
+          press(BTN_CROSS);
+        }
+        CHECK(PERS[sus].exhibits & EXH_CROWBAR, "crowbar bagged");
+        G.peds[G.co.ped].active = 0;   /* the burglar got away */
+        for (t = 0; t < 30 * 50; t++) frames(1);
+        CHECK(PERS[sus].known && PERS[sus].warrant == CH_BURGLARY && (PERS[sus].evid & (1 << CH_BURGLARY)), "lab matches the prints: suspect named and wanted");
+      }
+      if (types[k2] == CO_DOMESTIC && ok[k2] && G.co.ped2 >= 0) {
+        int v = G.co.ped2, a = G.peds[G.co.ped].person;
+        G.pl.p = v3(G.peds[v].p.x + 1.5f, 0, G.peds[v].p.z); world_update(G.pl.p.x, G.pl.p.z); world_flush();
+        face(G.peds[v].p.x, G.peds[v].p.z); press(BTN_CROSS);
+        CHECK(select_opt(OPT_STATEMENT), "the victim can give a statement");
+        press(BTN_CROSS);
+        CHECK(PERS[a].evid & (1 << CH_ASSAULT), "statement is evidence against the other person");
+        G.nb.open = 0;
+      }
+      if (types[k2] == CO_ACCIDENT && ok[k2]) {
+        CHECK(G.co.car >= 0 && G.cars[G.co.car].state == CS_PARKED, "two crashed cars at the junction");
+        G.pl.p = v3(G.co.x + 9, 0, G.co.z + 9); world_update(G.pl.p.x, G.pl.p.z); world_flush(); face(G.co.x, G.co.z); frames(2); shot("33_accident");
+      }
+      if (types[k2] == CO_MISSING && ok[k2]) {
+        int m = G.co.ped;
+        G.pl.p = v3(G.peds[m].p.x + 1.4f, 0, G.peds[m].p.z); world_update(G.pl.p.x, G.pl.p.z); world_flush();
+        face(G.peds[m].p.x, G.peds[m].p.z); press(BTN_CROSS);
+        select_opt(OPT_ID); press(BTN_CROSS);
+        CHECK(select_opt(OPT_RESOLVE), "missing person found: take them home");
+        press(BTN_CROSS);
+        CHECK(G.co.state == 0, "call closed");
+      }
+      for (t = 0; t < MAX_PEDS; t++) G.peds[t].active = 0;
+      for (t = 0; t < MAX_CARS; t++) G.cars[t].active = 0;
+      for (t = 0; t < MAX_EXHIBITS; t++) G.ex[t].active = 0;
+      G.co.state = 0; G.nb.open = 0;
+    }
+  }
+
   /* pursuits: dodging, spikes, PIT */
   {
     int k2, t; for (k2 = 0; k2 < MAX_CARS; k2++) G.cars[k2].active = 0;
@@ -362,14 +437,15 @@ int main(int argc, char **argv) {
     CHECK(f >= 0, "pursuit car");
     if (f >= 0) {
       G.cars[f].state = CS_FLEE;
+      G.pc.p = v3(G.cars[f].p.x - fwdx(G.cars[f].yaw) * 25, 0, G.cars[f].p.z - fwdz(G.cars[f].yaw) * 25); G.pc.speed = 0;
       CHECK(pursuit_car() == f, "pursuit detected");
       radio_menu_open();
       CHECK(G.rmenu_opt[0] == 6, "radio offers a spike strip during a pursuit");
       press(BTN_CROSS);
       CHECK(G.spike.active, "spike strip laid ahead of the fleeing car");
-      for (t = 0; t < 30 * 40 && !G.cars[f].flat; t++) { G.pl.p = v3(G.cars[f].p.x + 30, 0, G.cars[f].p.z); frames(1); world_update(G.pl.p.x, G.pl.p.z); }
+      for (t = 0; t < 30 * 40 && !G.cars[f].flat && G.cars[f].active; t++) { Car *fc = &G.cars[f]; G.pc.p = v3(fc->p.x - fwdx(fc->yaw) * 25, 0, fc->p.z - fwdz(fc->yaw) * 25); G.pl.p = G.pc.p; frames(1); world_update(G.pl.p.x, G.pl.p.z); }
       CHECK(G.cars[f].flat, "fleeing car drives over the spikes (%.0f s)", t / 30.0f);
-      for (t = 0; t < 30 * 40 && G.cars[f].state == CS_FLEE; t++) { G.pl.p = v3(G.cars[f].p.x + 30, 0, G.cars[f].p.z); frames(1); }
+      for (t = 0; t < 30 * 40 && G.cars[f].state == CS_FLEE; t++) { Car *fc = &G.cars[f]; G.pc.p = v3(fc->p.x - fwdx(fc->yaw) * 25, 0, fc->p.z - fwdz(fc->yaw) * 25); G.pl.p = G.pc.p; frames(1); }
       CHECK(G.cars[f].state != CS_FLEE, "with flat tyres it gives up");
       G.cars[f].state = CS_FLEE; car_pit(f);
       CHECK(G.cars[f].state == CS_SPIN, "PIT makes it spin");

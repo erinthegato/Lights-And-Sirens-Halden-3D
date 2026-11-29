@@ -5,7 +5,7 @@
 
 PedParts PED_PARTS[PED_VARIANTS], OFFICER_PARTS;
 Model M_PED[PED_VARIANTS], M_CAR[CAR_COLORS], M_POLICE, M_POD_ON, M_POD_OFF;
-Model M_SPIKES, M_FORTRESS, M_OFFICER, M_VAN, M_TOW, M_COCKPIT, M_WHEEL, M_LAPTOP, M_RADAR, M_RADIO, M_PHONE, M_NOTEBOOK, M_IDCARD, M_MARKER, M_HANDS;
+Model M_CROWBAR, M_EVMARKER, M_BAG, M_SPIKES, M_FORTRESS, M_OFFICER, M_VAN, M_TOW, M_COCKPIT, M_WHEEL, M_LAPTOP, M_RADAR, M_RADIO, M_PHONE, M_NOTEBOOK, M_IDCARD, M_MARKER, M_HANDS;
 
 static Model done(MeshB *b) { Model m = model_upload(b); mb_free(b); return m; }
 
@@ -244,4 +244,7 @@ void models_init(void) {
   { int k; mb_box(&b, -2.2f, 0, -0.2f, 2.2f, 0.06f, 0.2f, 0x1A1A1A);   /* spike strip across a lane */
     for (k = 0; k < 22; k++) mb_cone(&b, -2.1f + k * 0.2f, 0, 0.06f, 0.05f, 0.1f, 0x9A9A9A, 3);
     M_SPIKES = done(&b); }
+  mb_box(&b, -0.35f, 0, -0.02f, 0.35f, 0.04f, 0.02f, 0xB82020); mb_box(&b, 0.3f, 0, -0.02f, 0.38f, 0.04f, 0.1f, 0xB82020); M_CROWBAR = done(&b);
+  mb_cone(&b, 0, 0, 0, 0.14f, 0.28f, 0xF2C21B, 4); mb_text(&b, 0, 0.06f, 0, 0.2f, 0.018f, "1", 0x151515); M_EVMARKER = done(&b);
+  mb_box(&b, -0.2f, 0, -0.15f, 0.2f, 0.3f, 0.15f, 0x3A6A3A); mb_box(&b, -0.05f, 0.3f, -0.02f, 0.05f, 0.4f, 0.02f, 0x2A4A2A); M_BAG = done(&b);
 }

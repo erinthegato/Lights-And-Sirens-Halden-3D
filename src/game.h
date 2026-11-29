@@ -87,7 +87,7 @@ M4 panel_matrix(M4 base, float w, float h, float cw, float ch);
 typedef struct { Model part[5]; } PedParts;   /* body, left leg, right leg, left arm, right arm */
 extern PedParts PED_PARTS[PED_VARIANTS], OFFICER_PARTS;
 extern Model M_PED[PED_VARIANTS], M_CAR[CAR_COLORS], M_POLICE, M_POD_ON, M_POD_OFF;
-extern Model M_SPIKES, M_FORTRESS, M_OFFICER, M_VAN, M_TOW, M_COCKPIT, M_WHEEL, M_LAPTOP, M_RADAR, M_RADIO, M_PHONE, M_NOTEBOOK, M_IDCARD, M_MARKER, M_HANDS;
+extern Model M_CROWBAR, M_EVMARKER, M_BAG, M_SPIKES, M_FORTRESS, M_OFFICER, M_VAN, M_TOW, M_COCKPIT, M_WHEEL, M_LAPTOP, M_RADAR, M_RADIO, M_PHONE, M_NOTEBOOK, M_IDCARD, M_MARKER, M_HANDS;
 void models_init(void);
 
 /* ---------------- people, vehicles, reports and court (records.c) ---------------- */
@@ -105,7 +105,9 @@ typedef struct {
   uint8_t licence, items, found, drunk, searched, known, breath;
   uint8_t stops, prior_cit, prior_arr, in_use, held;
   int16_t id;
+  uint8_t exhibits, nervous;        /* evidence bagged against them (EXH_ bits); asked questions made them nervous */
 } Person;
+enum { EXH_CROWBAR = 1, EXH_PRINTS = 2, EXH_GOODS = 4, EXH_STATEMENT = 8, EXH_BREATH = 16, EXH_RADAR = 32 };
 typedef struct {
   char plate[10];
   int16_t model, color, owner;     /* owner = person */
@@ -152,6 +154,7 @@ typedef struct {
   int fx, fz, fdir, before_down;      /* fleeing: next street corner, direction we came from */
   int officer, unit, hold;            /* backup officer (and their car); hold: kept cuffed by backup */
   float anim, moving;                 /* walk cycle */
+  int role;                           /* 0 none, 1 victim, 2 missing person, 3 driver at an accident */
 } Ped;
 enum { CS_DRIVE, CS_PULLING, CS_STOPPED, CS_PARKED, CS_FLEE, CS_SPIN };
 typedef struct {
@@ -160,7 +163,7 @@ typedef struct {
   int ix, iz, d, nd, phase; float tx, tz;
   int kind, svc_state, lights;        /* kind: 0 traffic, 1 backup, 2 prisoner van, 3 tow truck */
   float dest_x, dest_z, svc_t;
-  int flat; float spin_t;             /* tyres shredded by a spike strip; PIT spin */
+  int flat; float spin_t, wait_t;     /* tyres shredded by a spike strip; PIT spin; time waiting at a junction */
 } Car;
 typedef struct { int active; float x, z, yaw, t; } Spike;
 enum { SV_NONE, SV_BACKUP, SV_VAN, SV_TOW };
@@ -228,9 +231,11 @@ extern int ui_pass;   /* 0 = draw the models of screens/items, 1 = draw what is 
 enum { MODE_LOADING, MODE_PLAY, MODE_PAUSE };
 enum { EQ_HANDS, EQ_RADAR, EQ_PHONE, EQ_COUNT };
 enum { OPT_ID, OPT_SEARCH, OPT_BREATH, OPT_FINE, OPT_WARN, OPT_ARREST, OPT_ORDER_OUT,
-       OPT_RELEASE, OPT_PLATE, OPT_ESCORT, OPT_CLOSE, OPT_COUNT };
+       OPT_RELEASE, OPT_PLATE, OPT_ESCORT, OPT_CLOSE, OPT_ASK, OPT_Q_GOING, OPT_Q_FROM, OPT_Q_ILLEGAL,
+       OPT_Q_DRINK, OPT_Q_SAW, OPT_BACK, OPT_STATEMENT, OPT_RESOLVE, OPT_SAVE, OPT_COUNT };
 enum { MDT_HOME, MDT_PERSONS, MDT_VEHICLES, MDT_REPORTS, MDT_COURT, MDT_BOOKING, MDT_PAGES };
-enum { CO_NONE, CO_SHOPLIFT, CO_ASSAULT, CO_SUSPICIOUS, CO_SPEEDER, CO_STOLEN, CO_DUI, CO_TYPES };
+enum { CO_NONE, CO_SHOPLIFT, CO_ASSAULT, CO_SUSPICIOUS, CO_SPEEDER, CO_STOLEN, CO_DUI,
+       CO_BURGLARY, CO_DOMESTIC, CO_ACCIDENT, CO_MISSING, CO_TYPES };
 
 typedef struct {
   V3 p; float yaw, pitch;
@@ -242,17 +247,20 @@ typedef struct {
 } Player;
 typedef struct { V3 p; float yaw, speed, steer; int lights, siren, tone; int veh; float flash; } Patrol;
 typedef struct {
-  int open, kind, target;                 /* kind 0 = pedestrian, 1 = driver of a car */
+  int open, kind, target, mode;           /* kind 0 = pedestrian, 1 = driver, 2 = shift report; mode 1 = questions */
   int nopt, opt[OPT_COUNT], sel;
   char note[6][34]; int nnote;
 } Notebook;
-typedef struct { int state, type, ped, car; float x, z, t; char text[48]; char where[28]; } Callout;
+typedef struct { int state, type, ped, car, ped2, car2; float x, z, t; char text[48]; char where[28]; } Callout;
+typedef struct { int active, type, person; float x, z, yaw; } Exhibit;   /* evidence lying at a scene */
+#define MAX_EXHIBITS 6
 
 typedef struct {
   int mode; float time; float dt;
   Player pl; Patrol pc;
   Ped peds[MAX_PEDS]; Car cars[MAX_CARS];
   Notebook nb; Callout co; Spike spike;
+  Exhibit ex[MAX_EXHIBITS]; int lab_person; float lab_t;
   Gesture gest; int last_gesture; float gesture_t;
   int mdt_open, mdt_page, mdt_sel, mdt_scroll; uint16_t book_sel; int book_cursor;
   char radio[4][80]; float radio_t;
@@ -294,6 +302,8 @@ void ui_touch_end_frame(const Input *in);
 void ui_car_touch(const Input *in);
 M4 laptop_local(void);
 void callout_update(float dt);
+int exhibit_target(void);
+void exhibit_collect(int i);
 void radio_menu_open(void);
 void radio_menu_input(const Input *in);
 int booking_available(void);

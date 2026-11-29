@@ -304,12 +304,13 @@ static int junction_busy(const Car *c, int idx) {
     if (o->phase == 1 && dist2d(o->p.x, o->p.z, jx, jz) < 12) return 1;
     if (o->phase == 0 && o->d == (c->d + 3) % 4 && o->speed > 0.5f && dist2d(o->p.x, o->p.z, o->tx, o->tz) < 14) return 1;
   }
-  return dist2d(G.pc.p.x, G.pc.p.z, jx, jz) < 8;
+  return fabsf(G.pc.speed) > 0.5f && dist2d(G.pc.p.x, G.pc.p.z, jx, jz) < 8;   /* a parked patrol car is driven round */
 }
 
 static void car_drive(Car *c, int idx, float dt, float speed_mul) {
   float dx = c->tx - c->p.x, dz = c->tz - c->p.z, d = sqrtf(dx * dx + dz * dz);
-  int wait = c->phase == 0 && d < 13 && speed_mul <= 1.0f && junction_busy(c, idx);
+  int wait = c->phase == 0 && d < 13 && speed_mul <= 1.0f && c->wait_t < 6 && junction_busy(c, idx);
+  if (wait && c->speed < 0.3f) c->wait_t += dt; else if (!wait) c->wait_t = 0;   /* nobody waits forever */
   if (c->phase == 0 && d < 4 && !wait) {
     int opts[3], n = 0, k, straight = -1;
     for (k = 0; k < 4; k++) if (k != (c->d + 2) % 4 && world_exit(c->ix, c->iz, k)) { if (k == c->d) straight = n; opts[n++] = k; }
@@ -599,6 +600,10 @@ void actors_update(float dt) {
 void actors_draw(M4 view) {
   int i;
   glMatrixMode(GL_MODELVIEW);
+  for (i = 0; i < MAX_EXHIBITS; i++) if (G.ex[i].active) {
+    M4 em = m4_mul(view, m4_mul(m4_trans(G.ex[i].x, 0.02f, G.ex[i].z), m4_roty(G.ex[i].yaw))); glLoadMatrixf(em.m);
+    model_draw(G.ex[i].type == EXH_CROWBAR ? &M_CROWBAR : G.ex[i].type == EXH_PRINTS ? &M_EVMARKER : &M_BAG);
+  }
   if (G.spike.active) { M4 sm = m4_mul(view, m4_mul(m4_trans(G.spike.x, 0.02f, G.spike.z), m4_roty(G.spike.yaw))); glLoadMatrixf(sm.m); model_draw(&M_SPIKES); }
   for (i = 0; i < MAX_PEDS; i++) {
     Ped *pd = &G.peds[i];

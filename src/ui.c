@@ -72,32 +72,73 @@ static void nb_note(const char *fmt, ...) {
 
 static int nb_person(void) {
   if (G.nb.kind == 0) return G.peds[G.nb.target].person;
-  return G.cars[G.nb.target].driver;
+  if (G.nb.kind == 1) return G.cars[G.nb.target].driver;
+  return -1;
 }
 
 static void nb_options(void) {
   Notebook *nb = &G.nb;
-  int p = nb_person();
   nb->nopt = 0;
+#define ADD(o) (nb->opt[nb->nopt++] = (o))
+  if (nb->kind == 2) { ADD(OPT_SAVE); ADD(OPT_CLOSE); return; }
+  if (nb->mode == 1) {   /* questions */
+    ADD(OPT_Q_GOING); ADD(OPT_Q_FROM); ADD(OPT_Q_ILLEGAL); ADD(OPT_Q_DRINK);
+    if (G.co.state >= 2) ADD(OPT_Q_SAW);
+    ADD(OPT_BACK);
+    if (nb->sel >= nb->nopt) nb->sel = nb->nopt - 1;
+    return;
+  }
   if (nb->kind == 0) {
     Ped *pd = &G.peds[nb->target];
-    if (pd->state == PS_CUFFED || pd->state == PS_ESCORT) { nb->opt[nb->nopt++] = OPT_CLOSE; return; }
-    nb->opt[nb->nopt++] = OPT_ID;
-    nb->opt[nb->nopt++] = OPT_SEARCH;
-    if (pd->state == PS_IDLE) nb->opt[nb->nopt++] = OPT_BREATH;
-    nb->opt[nb->nopt++] = OPT_FINE;
-    nb->opt[nb->nopt++] = OPT_ARREST;
-    nb->opt[nb->nopt++] = OPT_RELEASE;
+    if (pd->state == PS_CUFFED || pd->state == PS_ESCORT) { ADD(OPT_CLOSE); return; }
+    ADD(OPT_ID); ADD(OPT_ASK);
+    if (pd->role == 1) ADD(OPT_STATEMENT);
+    if (pd->role == 2 && PERS[pd->person].known) ADD(OPT_RESOLVE);
+    ADD(OPT_SEARCH);
+    if (pd->state == PS_IDLE) ADD(OPT_BREATH);
+    ADD(OPT_FINE); ADD(OPT_ARREST); ADD(OPT_RELEASE);
   } else {
-    nb->opt[nb->nopt++] = OPT_ID;
-    nb->opt[nb->nopt++] = OPT_BREATH;
-    nb->opt[nb->nopt++] = OPT_FINE;
-    nb->opt[nb->nopt++] = OPT_ORDER_OUT;
-    nb->opt[nb->nopt++] = OPT_WARN;
+    ADD(OPT_ID); ADD(OPT_ASK); ADD(OPT_BREATH); ADD(OPT_FINE); ADD(OPT_ORDER_OUT); ADD(OPT_WARN);
   }
-  (void)p;
-  nb->opt[nb->nopt++] = OPT_CLOSE;
+  ADD(OPT_CLOSE);
+#undef ADD
   if (nb->sel >= nb->nopt) nb->sel = nb->nopt - 1;
+}
+
+/* answers depend on what the person really did - liars get nervous, and that is a clue */
+static void nb_answer(int q) {
+  int pi = nb_person();
+  Person *p = &PERS[pi];
+  int guilty = p->truth != 0, h = (p->id * 7 + q * 13) % 10;
+  static const char *GO_OK[4] = {"\"Home.\"", "\"To work.\"", "\"Shopping.\"", "\"Visiting a friend.\""};
+  static const char *FROM_OK[4] = {"\"From work.\"", "\"From the gym.\"", "\"From the harbour.\"", "\"From my sister's.\""};
+  switch (q) {
+  case OPT_Q_GOING:
+    if (guilty && h < 5) { nb_note("\"Uh... nowhere special.\""); p->nervous = 1; }
+    else nb_note("%s", GO_OK[h % 4]);
+    break;
+  case OPT_Q_FROM:
+    if ((p->truth & (1 << CH_THEFT | 1 << CH_BURGLARY)) && h < 6) { nb_note("\"The shops. Why?\""); p->nervous = 1; }
+    else nb_note("%s", FROM_OK[h % 4]);
+    break;
+  case OPT_Q_ILLEGAL:
+    if ((p->items & IT_KNIFE) && h < 5) { nb_note("\"Just a knife. For work.\""); p->evid |= 1 << CH_KNIFE; nb_note("(admits the knife)"); }
+    else if (p->items) { nb_note("\"No! Nothing!\""); p->nervous = 1; }
+    else nb_note("\"No, nothing.\"");
+    if (p->items && G.nb.kind == 0 && G.peds[G.nb.target].will_flee == 0 && h > 7) G.peds[G.nb.target].will_flee = 1;
+    break;
+  case OPT_Q_DRINK:
+    if (p->drunk) { nb_note("\"Just one beer...\""); nb_note("(smells of alcohol)"); }
+    else nb_note("\"No.\"");
+    break;
+  case OPT_Q_SAW:
+    if (G.co.ped >= 0 && G.peds[G.co.ped].active && G.peds[G.co.ped].person != pi)
+      nb_note("\"Someone in a %s top.\"", SHIRT_NAMES[G.peds[G.co.ped].variant]);
+    else if (guilty) { nb_note("\"I didn't see anything.\""); p->nervous = 1; }
+    else nb_note("\"Sorry, no.\"");
+    break;
+  }
+  if (p->nervous && q != OPT_Q_DRINK) nb_note("(seems nervous)");
 }
 
 void notebook_open_ped(int i) {
@@ -110,6 +151,17 @@ void notebook_open_ped(int i) {
   nb_note("Stopped on %s", world_street_at(pd->p.x, pd->p.z));
   if (pd->callout && G.co.state >= 2) nb_note("Matches the caller's description");
   voice_play(C_PROBLEM, pd->p.x, pd->p.z);
+  nb_options();
+}
+
+void notebook_open_report(void) {
+  Notebook *nb = &G.nb;
+  memset(nb, 0, sizeof *nb);
+  nb->open = 1; nb->kind = 2;
+  nb_note("Arrests %d   Fines %d", G.arrests, G.fines);
+  nb_note("Convictions %d", G.convictions);
+  nb_note("Complaints %d", G.complaints);
+  nb_note("Standing %d", G.reputation);
   nb_options();
 }
 
@@ -140,9 +192,29 @@ static void call_done(int ped_or_car_callout) {
 
 static void nb_do(int opt) {
   Notebook *nb = &G.nb;
+  if (opt == OPT_SAVE) { records_save(G.data_dir); nb_note("Shift saved. Rested."); return; }
+  if (opt == OPT_CLOSE) { nb->open = 0; return; }
   int pi = nb_person();
   Person *p = &PERS[pi];
+  if (opt >= OPT_Q_GOING && opt <= OPT_Q_SAW) { nb_answer(opt); return; }
   switch (opt) {
+  case OPT_ASK: nb->mode = 1; nb->sel = 0; break;
+  case OPT_BACK: nb->mode = 0; nb->sel = 0; break;
+  case OPT_STATEMENT:
+    if (G.co.ped >= 0 && G.peds[G.co.ped].active) {
+      Person *a = &PERS[G.peds[G.co.ped].person];
+      a->evid |= a->truth & (1 << CH_ASSAULT); a->exhibits |= EXH_STATEMENT;
+      nb_note("Statement: %s hit me.", a->first);
+    } else nb_note("Statement taken.");
+    break;
+  case OPT_RESOLVE: {
+    Ped *pd = &G.peds[nb->target];
+    nb->open = 0; G.reputation += 5;
+    radio_say("Unit 31-14: missing person found safe. Taking them home.");
+    int co = pd->callout == 1; pd->active = 0; person_release(pd->person);
+    call_done(co);
+    return;
+  }
   case OPT_ID:
     p->known = 1; p->stops++;
     G.card_person = pi; G.card_t = 7;
@@ -167,7 +239,7 @@ static void nb_do(int opt) {
     break;
   case OPT_BREATH:
     p->breath = 1;
-    if (p->drunk) { nb_note("Breath: 0.%d promille - OVER", 4 + rand() % 9); p->evid |= 1 << CH_DUI; }
+    if (p->drunk) { nb_note("Breath: 0.%d promille - OVER", 4 + rand() % 9); p->evid |= 1 << CH_DUI; p->exhibits |= EXH_BREATH; }
     else nb_note("Breath: 0.0 promille");
     break;
   case OPT_FINE: {
@@ -218,30 +290,37 @@ static void nb_do(int opt) {
       }
       if (pd->active) pd->state = PS_WALK;
     }
-    int co = pd->callout; pd->callout = 0;
+    int co = pd->callout == 1; pd->callout = 0;
     voice_play(C_THANKS, pd->p.x, pd->p.z);
     call_done(co);
     return;
   }
-  case OPT_CLOSE:
-    nb->open = 0;
-    return;
   }
   nb_options();
 }
 
 static const char *OPT_TEXT[OPT_COUNT] = {"Ask for ID", "Search", "Breath test", "Write forelegg (fine)", "Warn and let go",
-  "Arrest", "Order out of the car", "Let them go", "Run plate", "Escort", "Close notebook"};
+  "Arrest", "Order out of the car", "Let them go", "Run plate", "Escort", "Close notebook", "Ask questions...",
+  "Where are you going?", "Where are you coming from?", "Anything illegal on you?", "Have you been drinking?",
+  "Did you see what happened?", "< Back", "Take a statement", "Take them home", "Save the shift"};
 
 void notebook_input(const Input *in) {
   Notebook *nb = &G.nb;
+  if (nb->kind == 2) {
+    float u, v;
+    if (pressed(BTN_UP)) nb->sel = (nb->sel + nb->nopt - 1) % nb->nopt;
+    if (pressed(BTN_DOWN)) nb->sel = (nb->sel + 1) % nb->nopt;
+    if (touch_tap(in, &tm_nb, &u, &v)) { int row = (int)((v - 150) / fminf(15, 108.0f / nb->nopt)); if (row >= 0 && row < nb->nopt) nb_do(nb->opt[row]); }
+    if (pressed(BTN_CROSS)) nb_do(nb->opt[nb->sel]); else if (pressed(BTN_CIRCLE)) nb->open = 0;
+    return;
+  }
   if (nb->kind == 0 && !G.peds[nb->target].active) { nb->open = 0; return; }
   if (nb->kind == 1 && !G.cars[nb->target].active) { nb->open = 0; return; }
   if (pressed(BTN_UP)) nb->sel = (nb->sel + nb->nopt - 1) % nb->nopt;
   if (pressed(BTN_DOWN)) nb->sel = (nb->sel + 1) % nb->nopt;
   float u, v;
   if (touch_tap(in, &tm_nb, &u, &v)) {
-    int row = (int)((v - 150) / 15);
+    int row = (int)((v - 150) / fminf(15, 108.0f / nb->nopt));
     if (row >= 0 && row < nb->nopt) { nb->sel = row; nb_do(nb->opt[row]); }
   }
   if (pressed(BTN_CROSS)) nb_do(nb->opt[nb->sel]);
@@ -515,6 +594,9 @@ static void mdt_draw(void) {
       else { cv_text(dx, y, 1, MDT_GRN, "No warrants"); y += 12; }
       snprintf(t, sizeof t, "Stops %d  Fines %d  Arrests %d", p->stops, p->prior_cit, p->prior_arr); cv_text(dx, y, 1, MDT_DIM, t); y += 14;
       if (p->found) { cv_text(dx, y, 1, MDT_AMB, "Items seized on search"); y += 12; }
+      if (p->exhibits) { snprintf(t, sizeof t, "Exhibits:%s%s%s%s%s", p->exhibits & EXH_CROWBAR ? " crowbar" : "", p->exhibits & EXH_PRINTS ? " prints" : "",
+                          p->exhibits & EXH_GOODS ? " goods" : "", p->exhibits & EXH_STATEMENT ? " statement" : "", p->exhibits & EXH_BREATH ? " breath" : "");
+                          cv_text(dx, y, 1, MDT_AMB, t); y += 12; }
       if (p->breath && p->drunk) { cv_text(dx, y, 1, MDT_AMB, "Breath test: over limit"); y += 12; }
       int k;
       for (k = 0; k < ncases && y < 250; k++) if (CASES[k].person == ids[G.mdt_sel]) {
@@ -589,7 +671,7 @@ static void mdt_draw(void) {
     Person *p = &PERS[pi];
     y = 42;
     snprintf(t, sizeof t, "%s, %d", person_name(pi), p->age); cv_text(84, y, 1, MDT_FG, t); y += 12;
-    snprintf(t, sizeof t, "%s%s%s%s", p->warrant >= 0 && p->known ? "Warrant. " : "", p->found ? "Items seized. " : "",
+    snprintf(t, sizeof t, "%s%s%s%s%s", p->warrant >= 0 && p->known ? "Warrant. " : "", p->found ? "Items seized. " : "", p->exhibits ? "Exhibits. " : "",
              (p->evid >> CH_FLEEING & 1) ? "Fled. " : "", p->breath && p->drunk ? "Breath over. " : "");
     cv_text(84, y, 1, MDT_AMB, t[0] ? t : "No findings recorded."); y += 14;
     cv_text(84, y, 1, MDT_DIM, "Charges (* = you have evidence):");
@@ -718,14 +800,16 @@ void ui_draw_viewmodel(void) {
     cv_begin();
     cv_rect(0, 0, 200, 260, 0xF6EED8FF);
     int pi = nb_person(), i;
-    Person *p = &PERS[pi];
-    if (p->known) snprintf(t, sizeof t, "%s", person_name(pi)); else strcpy(t, nb->kind ? "Driver" : "Unknown person");
+    Person *p = &PERS[pi < 0 ? 0 : pi];
+    if (nb->kind == 2) strcpy(t, "Shift report");
+    else if (p->known) snprintf(t, sizeof t, "%s", person_name(pi)); else strcpy(t, nb->kind ? "Driver" : "Unknown person");
     cv_text(10, 8, 2, INK, t);
     cv_rect(10, 26, 180, 1, INK);
     for (i = 0; i < nb->nnote; i++) cv_text(10, 32 + i * 12, 1, INK, nb->note[i]);
     cv_rect(10, 144, 180, 1, 0x8FA4C0FF);
+    float rh = fminf(15, 108.0f / nb->nopt);
     for (i = 0; i < nb->nopt; i++) {
-      float y = 152 + i * 15;
+      float y = 150 + i * rh + (rh - 8) * 0.5f;
       if (i == nb->sel) cv_text(4, y, 1, INK_RED, ">");
       cv_text(14, y, 1, i == nb->sel ? INK_RED : INK, OPT_TEXT[nb->opt[i]]);
     }
@@ -811,7 +895,7 @@ void ui_draw_overlay(void) {
     snprintf(t, sizeof t, "Standing %d   Arrests %d   Convictions %d", G.reputation, G.arrests, G.convictions);
     cv_text(40, 510, 2, 0x7F93A6FF, t);
   } else if (!G.pl.in_car && !G.nb.open && !(G.pl.equip == EQ_PHONE && G.pl.raise > 0.5f)) {
-    int can = player_target_ped(2.6f) >= 0 || player_target_car(2.4f, 1) >= 0 || dist2d(G.pl.p.x, G.pl.p.z, G.pc.p.x, G.pc.p.z) < 2.8f;
+    int can = exhibit_target() >= 0 || player_target_ped(2.6f) >= 0 || player_target_car(2.4f, 1) >= 0 || dist2d(G.pl.p.x, G.pl.p.z, G.pc.p.x, G.pc.p.z) < 2.8f;
     if (can) { cv_rect(476, 268, 8, 2, 0xFFFFFFC0); cv_rect(476, 274, 8, 2, 0xFFFFFFC0); cv_rect(476, 268, 2, 8, 0xFFFFFFC0); cv_rect(482, 268, 2, 8, 0xFFFFFFC0); }
     else cv_rect(479, 271, 3, 3, 0xFFFFFF90);
   }
@@ -837,22 +921,28 @@ void ui_car_touch(const Input *in) { float u, v; if (touch_tap(in, &tm_mdt, &u, 
 
 /* ===================== callouts ===================== */
 static const char *CO_TEXT[CO_TYPES] = {"", "Shoplifting reported. Suspect left on foot", "Assault in progress. Victim injured",
-  "Suspicious person reported looking into cars", "Speeding vehicle reported", "Stolen vehicle seen driving", "Possible drunk driver, vehicle weaving"};
+  "Suspicious person reported looking into cars", "Speeding vehicle reported", "Stolen vehicle seen driving", "Possible drunk driver, vehicle weaving",
+  "Burglary at a house. Neighbour saw someone", "Domestic dispute, shouting heard", "Traffic accident, two cars", "Missing person reported"};
 
 void callout_offer(void) {
   Callout *co = &G.co;
-  int tries;
+  int tries, type = 1 + rand() % (CO_TYPES - 1);
   float px = G.pl.p.x, pz = G.pl.p.z;
-  for (tries = 0; tries < 40; tries++) {
+  for (tries = 0; tries < 60; tries++) {
     int bx = cfloor(px) + rand() % 9 - 4, bz = cfloor(pz) + rand() % 9 - 4;
     if (!world_town(bx, bz)) continue;
     int k = world_kind(bx, bz);
     if (k == K_WATER || k == K_POLICE || k == K_RIVER || k == K_FORTRESS) continue;
+    if ((type == CO_BURGLARY && k != K_HOUSES) || (type == CO_DOMESTIC && k != K_HOUSES && k != K_FLATS)) continue;
+    if (type == CO_ACCIDENT && !(world_ns(bx, bz) && world_ew(bx, bz) && world_ns(bx, bz - 1) && world_ew(bx - 1, bz))) continue;
     float x = bx * CHUNK + 11, z = bz * CHUNK + 11 + (rand() % 50);
+    if (type == CO_BURGLARY) { x = bx * CHUNK + 25; z = bz * CHUNK + 16; }
+    if (type == CO_DOMESTIC) { x = bx * CHUNK + 11.5f; z = bz * CHUNK + 29; }
+    if (type == CO_ACCIDENT) { x = icx(bx); z = icz(bz); }
     float d = dist2d(x, z, px, pz);
     if (d < 120 || d > 320) continue;
     memset(co, 0, sizeof *co);
-    co->state = 1; co->type = 1 + rand() % (CO_TYPES - 1); co->x = x; co->z = z; co->t = 30; co->ped = co->car = -1;
+    co->state = 1; co->type = type; co->x = x; co->z = z; co->t = 30; co->ped = co->car = co->ped2 = co->car2 = -1;
     snprintf(co->text, sizeof co->text, "%s", CO_TEXT[co->type]);
     snprintf(co->where, sizeof co->where, "%s", world_street_at(x, z));
     radio_say("Dispatch to 31-14: %s, %s. Respond?", co->text, co->where);
@@ -861,12 +951,43 @@ void callout_offer(void) {
   }
 }
 
+static void exhibit_add(int type, float x, float z, int person) {
+  int i;
+  for (i = 0; i < MAX_EXHIBITS; i++) if (!G.ex[i].active) {
+    G.ex[i].active = 1; G.ex[i].type = type; G.ex[i].x = x; G.ex[i].z = z; G.ex[i].person = person; G.ex[i].yaw = (rand() % 628) / 100.0f;
+    return;
+  }
+}
+
+int exhibit_target(void) {
+  int i, best = -1; float bd = 2.0f;
+  for (i = 0; i < MAX_EXHIBITS; i++) {
+    Exhibit *e = &G.ex[i];
+    if (!e->active) continue;
+    float dx = e->x - G.pl.p.x, dz = e->z - G.pl.p.z, d = sqrtf(dx * dx + dz * dz);
+    if (d < bd && (d < 0.7f || fabsf(wrapa(yaw_to(dx, dz) - G.pl.yaw)) < 0.8f)) { bd = d; best = i; }
+  }
+  return best;
+}
+
+void exhibit_collect(int i) {
+  Exhibit *e = &G.ex[i];
+  Person *p = &PERS[e->person];
+  e->active = 0;
+  PERS[e->person].held = 1;
+  if (e->type == EXH_CROWBAR) { p->exhibits |= EXH_CROWBAR; p->evid |= p->truth & (1 << CH_BURGLARY); radio_say("Unit 31-14: crowbar bagged as evidence."); }
+  if (e->type == EXH_GOODS) { p->exhibits |= EXH_GOODS; p->evid |= p->truth & (1 << CH_THEFT | 1 << CH_BURGLARY); radio_say("Unit 31-14: stolen goods recovered."); }
+  if (e->type == EXH_PRINTS) { p->exhibits |= EXH_PRINTS; G.lab_person = e->person; G.lab_t = 45; radio_say("Unit 31-14: prints lifted from the window, sending to the lab."); }
+}
+
 void callout_accept(void) {
   Callout *co = &G.co;
   if (co->state != 1) return;
   co->state = 2; co->t = 0;
   voice_play(V_ENROUTE, 0, 0);
-  if (co->type <= CO_SUSPICIOUS) {
+  if (co->type >= CO_BURGLARY) {
+    /* handled below */
+  } else if (co->type <= CO_SUSPICIOUS) {
     int pi = person_new(2);
     Person *p = &PERS[pi];
     p->warrant = -1; p->truth = 0; p->items = 0;
@@ -892,11 +1013,62 @@ void callout_accept(void) {
       radio_say("Dispatch: %s %s, plate %s.", CAR_COLOR_NAMES[v->color], CAR_MODELS[v->model], v->plate);
     }
   }
+  if (co->type == CO_BURGLARY) {
+    int pi = person_new(2); Person *p = &PERS[pi];
+    p->warrant = -1; p->items = IT_TOOLS | IT_STOLEN; p->truth = 1 << CH_BURGLARY;
+    co->ped = ped_spawn_at(co->x - 14, co->z + 4, pi, 1);
+    if (co->ped >= 0) G.peds[co->ped].will_flee = rand() % 2;
+    exhibit_add(EXH_CROWBAR, co->x - 1, co->z - 1.5f, pi);
+    exhibit_add(EXH_PRINTS, co->x + 2.5f, co->z - 0.6f, pi);
+    if (rand() % 2) exhibit_add(EXH_GOODS, co->x - 6, co->z - 2.5f, pi);
+    radio_say("Dispatch: neighbour says a person in a %s top ran from the house.", co->ped >= 0 ? SHIRT_NAMES[G.peds[co->ped].variant] : "dark");
+  } else if (co->type == CO_DOMESTIC) {
+    int a = person_new(2), v = person_new(0);
+    PERS[a].warrant = -1; PERS[a].items = 0; PERS[a].truth = 1 << CH_ASSAULT; if (rand() % 3 == 0) PERS[a].drunk = 1;
+    PERS[v].truth = 0; PERS[v].items = 0; PERS[v].warrant = -1;
+    co->ped = ped_spawn_at(co->x, co->z - 1.2f, a, 1);
+    co->ped2 = ped_spawn_at(co->x, co->z + 1.2f, v, 2);
+    if (co->ped >= 0) { G.peds[co->ped].state = PS_IDLE; G.peds[co->ped].will_flee = rand() % 4 == 0; }
+    if (co->ped2 >= 0) { G.peds[co->ped2].state = PS_IDLE; G.peds[co->ped2].role = 1; G.peds[co->ped2].will_flee = 0; }
+    radio_say("Dispatch: two people arguing outside, %s. Find out who did what.", co->where);
+  } else if (co->type == CO_ACCIDENT) {
+    int k;
+    for (k = 0; k < 2; k++) {
+      int c = car_spawn_near(co->x, co->z, 0, 600, 0);
+      if (c < 0) continue;
+      Car *car = &G.cars[c];
+      car->p = v3(co->x + (k ? 1.4f : -1.6f), 0, co->z + (k ? -1.8f : 1.5f));
+      car->yaw = k ? 0.4f : PI / 2 + 0.3f;
+      car->state = CS_PARKED; car->speed = 0; car->ix = car->iz = 9999; car->phase = 0; car->callout = 1;
+      int drv = ped_spawn_at(co->x + (k ? 5.2f : -5.2f), co->z + (k ? 5.2f : -5.2f), car->driver, k ? 2 : 1);
+      if (drv >= 0) { G.peds[drv].state = PS_IDLE; G.peds[drv].role = 3; G.peds[drv].will_flee = 0; }
+      if (k == 0) { co->car = c; co->ped = drv; if (rand() % 100 < 45) { PERS[car->driver].drunk = 1; PERS[car->driver].truth |= 1 << CH_DUI; } }
+      else { co->car2 = c; co->ped2 = drv; }
+    }
+    radio_say("Dispatch: no injuries reported. Check both drivers, clear the road.");
+  } else if (co->type == CO_MISSING) {
+    int pi = person_new(0); Person *p = &PERS[pi];
+    p->truth = 0; p->items = 0; p->warrant = -1; p->age = 70 + rand() % 15;
+    co->ped = ped_spawn_at(co->x + (rand() % 60) - 30, co->z + (rand() % 60) - 30, pi, 1);
+    if (co->ped >= 0) {
+      G.peds[co->ped].role = 2; G.peds[co->ped].will_flee = 0; G.peds[co->ped].speed = 0.8f;
+      radio_say("Dispatch: %s, %d, has dementia, wearing a %s top. Last seen near %s.", person_name(pi), p->age, SHIRT_NAMES[G.peds[co->ped].variant], co->where);
+    }
+  }
   if (co->ped < 0 && co->car < 0) { co->state = 0; radio_say("Dispatch: disregard, caller hung up."); }
 }
 
 void callout_update(float dt) {
   Callout *co = &G.co;
+  if (G.lab_t > 0 && (G.lab_t -= dt) <= 0) {   /* fingerprint result */
+    Person *p = &PERS[G.lab_person];
+    p->evid |= p->truth & (1 << CH_BURGLARY); p->known = 1; p->held = 1;
+    int k, around = 0;
+    for (k = 0; k < MAX_PEDS; k++) if (G.peds[k].active && G.peds[k].person == G.lab_person) around = 1;
+    if (!around && G.pl.custody != G.lab_person && p->warrant < 0 && p->truth) p->warrant = CH_BURGLARY;
+    radio_say("Lab: prints match %s, %d. %s", person_name(G.lab_person), p->age, p->warrant >= 0 && !around ? "Now wanted." : "On the MDT.");
+  }
+  { int k; for (k = 0; k < MAX_EXHIBITS; k++) if (G.ex[k].active && dist2d(G.ex[k].x, G.ex[k].z, G.pl.p.x, G.pl.p.z) > 250) G.ex[k].active = 0; }
   if (co->state == 0) {
     G.callout_timer -= dt;
     if (G.callout_timer <= 0) { callout_offer(); G.callout_timer = 90 + rand() % 60; }
@@ -910,12 +1082,12 @@ void callout_update(float dt) {
     if (co->state == 2 && dist2d(px, pz, pd->p.x, pd->p.z) < 30) {
       co->state = 3;
       Person *p = &PERS[pd->person];
-      if (co->type != CO_SUSPICIOUS) {   /* a witness points them out: that statement is evidence */
+      if (co->type == CO_SHOPLIFT || co->type == CO_ASSAULT) {   /* a witness points them out: that statement is evidence */
         p->evid |= p->truth & (1 << CH_THEFT | 1 << CH_ASSAULT);
         radio_say("Caller: that's them, in the %s top!", SHIRT_NAMES[pd->variant]);
-      } else radio_say("Caller: the person in %s. Not sure what they were doing.", SHIRT_NAMES[pd->variant]);
+      } else if (co->type == CO_SUSPICIOUS) radio_say("Caller: the person in %s. Not sure what they were doing.", SHIRT_NAMES[pd->variant]);
     }
-    if (co->state == 2) { co->x = pd->p.x + sinf(co->t * 0.05f) * 15; co->z = pd->p.z + cosf(co->t * 0.05f) * 15; }
+    if (co->state == 2 && co->type != CO_BURGLARY && co->type != CO_DOMESTIC) { co->x = pd->p.x + sinf(co->t * 0.05f) * 15; co->z = pd->p.z + cosf(co->t * 0.05f) * 15; }
   } else if (co->car >= 0 && G.cars[co->car].active) {
     Car *c = &G.cars[co->car];
     co->x = c->p.x; co->z = c->p.z;

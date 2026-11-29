@@ -178,6 +178,8 @@ static void on_foot(const Input *in, float dt, int gest) {
       int t = player_target_ped(2.6f);
       if (t >= 0 && G.peds[t].state == PS_CUFFED && G.peds[t].hold) { G.peds[t].hold = 0; G.peds[t].state = PS_ESCORT; pl->escort = t; return; }
     }
+    int ex = exhibit_target();
+    if (ex >= 0 && player_target_ped(1.5f) < 0) { exhibit_collect(ex); return; }
     if (pl->escort >= 0 && dcar < 3.4f) { player_enter_car(); pl->in_car = 0; pl->yaw = G.pc.yaw; return; }   /* seat the prisoner, stay outside */
     int t = player_target_ped(2.6f);
     if (t >= 0 && G.peds[t].state != PS_FLEE) { notebook_open_ped(t); return; }

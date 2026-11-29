@@ -245,12 +245,17 @@ static void in_car(const Input *in, float dt, int gest) {
   for (k = 0; k < MAX_CARS; k++) {
     Car *c = &G.cars[k];
     if (!c->active) continue;
-    float dx = pc->p.x - c->p.x, dz = pc->p.z - c->p.z, d = sqrtf(dx * dx + dz * dz);
+    float cpx = c->p.x, cpz = c->p.z;
+    if (c->kind == SV_BUS) {   /* a bus is long: test against the nearest point along it */
+      float t = clampf((pc->p.x - c->p.x) * fwdx(c->yaw) + (pc->p.z - c->p.z) * fwdz(c->yaw), -4.5f, 4.5f);
+      cpx += fwdx(c->yaw) * t; cpz += fwdz(c->yaw) * t;
+    }
+    float dx = pc->p.x - cpx, dz = pc->p.z - cpz, d = sqrtf(dx * dx + dz * dz);
     if (d < 2.6f && d > 1e-3f) {
       /* PIT: nudge a fleeing car's back corner while alongside it, at speed */
       float cfx = fwdx(c->yaw), cfz = fwdz(c->yaw), along = dx * cfx + dz * cfz, lat = fabsf(dx * -cfz + dz * cfx);
       if (c->state == CS_FLEE && along < 0.3f && lat > 0.6f && pc->speed > 6 && fabsf(wrapa(pc->yaw - c->yaw)) < 0.8f) car_pit(k);
-      pc->p.x = c->p.x + dx / d * 2.6f; pc->p.z = c->p.z + dz / d * 2.6f; hit = 1;
+      pc->p.x = cpx + dx / d * 2.6f; pc->p.z = cpz + dz / d * 2.6f; hit = 1;
       if (fabsf(pc->speed) > 4) c->damage = fminf(1, c->damage + fabsf(pc->speed) * 0.03f);
     }
   }

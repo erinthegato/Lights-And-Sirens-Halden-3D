@@ -390,6 +390,79 @@ int main(int argc, char **argv) {
     press(BTN_CIRCLE); frames(30);
   }
 
+  /* partner, ranks and cars, dog, town life, damage, settings */
+  {
+    int k2, t; for (k2 = 0; k2 < MAX_CARS; k2++) G.cars[k2].active = 0;
+    for (k2 = 0; k2 < MAX_PEDS; k2++) G.peds[k2].active = 0;
+    G.pl.escort = G.pl.custody = -1; G.pl.in_car = 0;
+    G.pl.p = v3(LOCKER_X, 0, LOCKER_Z - 1.5f); ensure_loaded(); face(LOCKER_X, LOCKER_Z + 2);
+    press(BTN_CROSS);
+    CHECK(select_opt(OPT_PARTNER), "shift report: partner option");
+    press(BTN_CROSS); frames(5);
+    CHECK(G.partner_on && G.partner_ped >= 0, "a partner joins you");
+    int conv = G.convictions; G.convictions = 40;
+    CHECK(car_unlocked(3) && career_rank() >= 3, "experience gives rank (%s)", rank_name(career_rank()));
+    select_opt(OPT_CAR); press(BTN_CROSS);
+    CHECK(G.car_type == 1, "unmarked car unlocked and chosen");
+    press(BTN_CROSS); press(BTN_CROSS);
+    CHECK(G.car_type == 3, "dog unit chosen");
+    press(BTN_CIRCLE);
+    G.convictions = conv;
+    frames(20);
+    CHECK(G.dog_on, "the dog walks with you");
+    /* dog sniffs someone with drugs */
+    G.pl.p = v3(icx(1) + 2, 0, icz(-1) + 30); G.dog_p = G.pl.p; ensure_loaded();
+    int pi = person_new(0); PERS[pi].items = IT_DRUGS; PERS[pi].truth = 1 << CH_DRUGS; PERS[pi].warrant = -1;
+    int q = ped_spawn_at(G.pl.p.x, G.pl.p.z - 1.6f, pi, 0); G.peds[q].will_flee = 0;
+    frames(30);
+    face(G.peds[q].p.x, G.peds[q].p.z); press(BTN_CROSS);
+    CHECK(select_opt(OPT_SNIFF), "notebook offers the dog sniff");
+    press(BTN_CROSS);
+    CHECK(PERS[pi].evid & (1 << CH_DRUGS), "the dog finds the drugs");
+    G.pl.pitch = -0.3f; frames(3); shot("38_dog");
+    select_opt(OPT_RELEASE); press(BTN_CROSS);
+    /* get in: the partner takes the passenger seat */
+    G.pc.p = v3(G.pl.p.x + 2.5f, 0, G.pl.p.z); G.pc.yaw = 0; G.car_type = 0;
+    G.pl.p = v3(G.pc.p.x - 1.6f, 0, G.pc.p.z); frames(2);
+    press(BTN_TRIANGLE); frames(60);
+    CHECK(G.pl.in_car && G.partner_in_car, "partner gets in with you");
+    G.pl.yaw = -0.9f; G.pl.pitch = -0.1f; frames(1); shot("39_partner_seat");
+    G.pl.yaw = 0;
+    /* damage and the garage */
+    G.pc.damage = 0.8f; frames(2);
+    G.pc.p = v3(STATION_X, 0, STATION_Z); G.pc.speed = 0; ensure_loaded();
+    for (t = 0; t < 30 * 6; t++) frames(1);
+    CHECK(G.pc.damage == 0, "garage at the station bay repairs the car");
+    /* siren: traffic pulls aside */
+    G.pc.p = v3(icx(0) + 2, 0, icz(-2) + 40); G.pc.yaw = 0; ensure_loaded();
+    int c = car_spawn_near(G.pc.p.x, G.pc.p.z, 0, 400, 0);
+    if (c >= 0) {
+      Car *cc = &G.cars[c]; cc->d = 0; cc->ix = 0; cc->iz = -2; cc->phase = 0; cc->p = v3(icx(0) + 2, 0, icz(-2) + 22); cc->yaw = 0; cc->kind = 0;
+      cc->tx = icx(0) + 2; cc->tz = icz(-2) + 7;
+      G.pc.lights = G.pc.siren = 1; G.pc.speed = 10;
+      for (t = 0; t < 20; t++) { G.pc.speed = 10; frames(1); }
+      CHECK(cc->yield_t > 0, "a car ahead pulls aside for the siren");
+      G.pc.siren = G.pc.lights = 0; G.pc.speed = 0;
+    }
+    /* town life: a bus and a cyclist, the ferry */
+    int bus = car_spawn_near(G.pc.p.x, G.pc.p.z, 10, 200, 0), bike = car_spawn_near(G.pc.p.x, G.pc.p.z, 10, 200, 0);
+    if (bus >= 0) { G.cars[bus].kind = SV_BUS; G.cars[bus].cruise = 10.5f; }
+    if (bike >= 0) { G.cars[bike].kind = SV_BIKE; G.cars[bike].cruise = 5; }
+    press(BTN_TRIANGLE);
+    if (bus >= 0) { G.pl.p = v3(G.cars[bus].p.x + fwdx(G.cars[bus].yaw) * 16 + fwdz(G.cars[bus].yaw) * 5, 0, G.cars[bus].p.z + fwdz(G.cars[bus].yaw) * 16 - fwdx(G.cars[bus].yaw) * 5); face(G.cars[bus].p.x, G.cars[bus].p.z); frames(2); shot("40_bus"); }
+    G.pl.p = v3(40, 0, 262); ensure_loaded(); G.ferry_x = 30; face(30, 330); G.pl.pitch = 0; frames(2); shot("41_ferry");
+    CHECK(fabsf(G.ferry_x - 30) < 5, "the ferry is crossing the harbour");
+    /* settings */
+    in.buttons = BTN_START; frames(1); in.buttons = 0; frames(1);
+    CHECK(G.mode == MODE_PAUSE, "START pauses");
+    G.set_sel = SET_INVERT; press(BTN_RIGHT);
+    CHECK(G.set.invert == 1, "settings: invert look on");
+    frames(2); shot("42_settings");
+    press(BTN_LEFT);
+    in.buttons = BTN_START; frames(1); in.buttons = 0; frames(1);
+    G.partner_on = 0; G.car_type = 0; frames(2);
+  }
+
   /* conversations, new callouts, evidence */
   {
     int k2, t; for (k2 = 0; k2 < MAX_CARS; k2++) G.cars[k2].active = 0;

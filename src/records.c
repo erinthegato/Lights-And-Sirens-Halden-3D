@@ -226,7 +226,7 @@ void records_save(const char *dir) {
   float sh[16];
   env_get(sh);
   sh[4] = G.time; sh[5] = G.pl.p.x; sh[6] = G.pl.p.z; sh[7] = G.pl.yaw; sh[8] = (float)G.pl.in_car;
-  sh[9] = G.pc.p.x; sh[10] = G.pc.p.z; sh[11] = G.pc.yaw; sh[12] = sh[13] = sh[14] = sh[15] = 0;
+  sh[9] = G.pc.p.x; sh[10] = G.pc.p.z; sh[11] = G.pc.yaw; sh[12] = (float)G.partner_on; sh[13] = (float)G.car_type; sh[14] = sh[15] = 0;
   fwrite(sh, 4, 16, f);
   fclose(f);
 }
@@ -252,6 +252,7 @@ void records_load(const char *dir) {
     G.time = sh[4];
     G.pl.p = v3(sh[5], 0, sh[6]); G.pl.yaw = sh[7];
     G.pc.p = v3(sh[9], 0, sh[10]); G.pc.yaw = sh[11];
+    G.partner_on = sh[12] > 0.5f; G.car_type = (int)sh[13] & 3;
     if (sh[8] > 0.5f) { G.pl.in_car = 1; G.pl.yaw = 0; G.pl.p = G.pc.p; }
   }
   for (i = 0; i < ncases; i++) if (CASES[i].status == CASE_PENDING && CASES[i].hearing_at > G.time + 400) CASES[i].hearing_at = G.time + 60 + i * 20;

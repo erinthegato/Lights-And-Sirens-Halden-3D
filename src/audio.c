@@ -15,6 +15,9 @@ void audio_set_breath(float amount) { a_breath = amount; }
 void audio_chirp(void) { a_chirp = 1; }
 void audio_horn(int on) { a_horn = on; }
 void audio_set_rain(float amount) { a_rain = amount; }
+static volatile float a_birds, a_gulls, a_hum;
+void audio_set_ambient(float birds, float gulls, float hum) { a_birds = birds; a_gulls = gulls; a_hum = hum; }
+static float bird_t, bird_ph, bird_f, gull_t, gull_ph, hum_lp;
 static float rain_lp;
 
 void game_audio_mix(int16_t *out, int frames, int rate) {
@@ -51,6 +54,19 @@ void game_audio_mix(int16_t *out, int frames, int rate) {
       rain_lp += (n - rain_lp) * 0.08f;
       s += rain_lp * a_rain * 0.22f;
     }
+    if (a_birds > 0.02f) {   /* birdsong: short rising chirps now and then */
+      bird_t -= dt;
+      if (bird_t < -0.8f - (rand() % 100) * 0.03f) { bird_t = 0.08f + (rand() % 10) * 0.01f; bird_f = 2600 + rand() % 1800; }
+      if (bird_t > 0) { bird_f += 9000 * dt; bird_ph += bird_f * dt; s += sinf(bird_ph * 2 * PI) * 0.03f * a_birds; }
+    }
+    if (a_gulls > 0.02f) {   /* seagulls by the harbour */
+      gull_t -= dt;
+      if (gull_t < -3.0f - (rand() % 100) * 0.05f) gull_t = 0.5f;
+      if (gull_t > 0) { float f = 900 + 500 * gull_t + 60 * sinf(gull_t * 70); gull_ph += f * dt; s += sinf(gull_ph * 2 * PI) * 0.035f * a_gulls * gull_t * 2; }
+    }
+    if (a_hum > 0.02f) { float n = (rand() & 0xFFFF) / 32768.0f - 1.0f; hum_lp += (n - hum_lp) * 0.01f; s += hum_lp * 0.25f * a_hum; }   /* distant traffic */
+    if (bird_ph > 1000) bird_ph -= 1000;
+    if (gull_ph > 1000) gull_ph -= 1000;
     if (chirp_t < 0.22f) {
       float f = chirp_t < 0.09f ? 1700 : (chirp_t > 0.13f ? 1250 : 0);
       if (f > 0) s += sinf(chirp_t * f * 2 * PI) * 0.12f;

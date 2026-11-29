@@ -80,7 +80,7 @@ static void nb_options(void) {
   Notebook *nb = &G.nb;
   nb->nopt = 0;
 #define ADD(o) (nb->opt[nb->nopt++] = (o))
-  if (nb->kind == 2) { ADD(OPT_SAVE); ADD(OPT_CLOSE); return; }
+  if (nb->kind == 2) { ADD(OPT_PARTNER); ADD(OPT_CAR); ADD(OPT_SAVE); ADD(OPT_CLOSE); return; }
   if (nb->mode == 1) {   /* questions */
     ADD(OPT_Q_GOING); ADD(OPT_Q_FROM); ADD(OPT_Q_ILLEGAL); ADD(OPT_Q_DRINK);
     if (G.co.state >= 2) ADD(OPT_Q_SAW);
@@ -95,6 +95,7 @@ static void nb_options(void) {
     if (pd->role == 1) ADD(OPT_STATEMENT);
     if (pd->role == 2 && PERS[pd->person].known) ADD(OPT_RESOLVE);
     ADD(OPT_SEARCH);
+    if (G.dog_on && dist2d(G.dog_p.x, G.dog_p.z, pd->p.x, pd->p.z) < 6) ADD(OPT_SNIFF);
     if (pd->state == PS_IDLE) ADD(OPT_BREATH);
     ADD(OPT_FINE); ADD(OPT_ARREST); ADD(OPT_RELEASE);
   } else {
@@ -165,6 +166,8 @@ void notebook_open_report(void) {
   nb_note("Convictions %d", G.convictions);
   nb_note("Complaints %d", G.complaints);
   nb_note("Standing %d", G.reputation);
+  nb_note("%s", rank_name(career_rank()));
+  nb_note("Experience %d", career_xp());
   nb_options();
 }
 
@@ -196,12 +199,26 @@ static void call_done(int ped_or_car_callout) {
 static void nb_do(int opt) {
   Notebook *nb = &G.nb;
   if (opt == OPT_SAVE) { records_save(G.data_dir); nb_note("Shift saved. Rested."); return; }
+  if (opt == OPT_PARTNER) { G.partner_on = !G.partner_on; nb_note(G.partner_on ? "Partner joins you." : "Patrolling alone."); return; }
+  if (opt == OPT_CAR) {
+    int t = G.car_type, k;
+    for (k = 0; k < 4; k++) { t = (t + 1) % 4; if (car_unlocked(t)) break; }
+    G.car_type = t;
+    static const char *CN[4] = {"Patrol car", "Unmarked car", "Van", "Dog unit"};
+    nb_note("Car: %s", CN[t]);
+    if (t != 0 && !car_unlocked(t)) G.car_type = 0;
+    return;
+  }
   if (opt == OPT_CLOSE) { nb->open = 0; return; }
   int pi = nb_person();
   Person *p = &PERS[pi];
   if (opt >= OPT_Q_GOING && opt <= OPT_Q_SAW) { nb_answer(opt); return; }
   switch (opt) {
   case OPT_ASK: nb->mode = 1; nb->sel = 0; break;
+  case OPT_SNIFF:
+    if (p->items & IT_DRUGS) { nb_note("Dog indicates: drugs!"); p->evid |= 1 << CH_DRUGS; p->found |= IT_DRUGS; }
+    else nb_note("Dog shows no interest");
+    break;
   case OPT_BACK: nb->mode = 0; nb->sel = 0; break;
   case OPT_STATEMENT:
     if (G.co.ped >= 0 && G.peds[G.co.ped].active) {
@@ -318,7 +335,7 @@ static const char *OPT_TEXT[OPT_COUNT] = {"Ask for ID", "Search", "Breath test",
   "Arrest", "Order out of the car", "Let them go", "Run plate", "Escort", "Close notebook", "Ask questions...",
   "Where are you going?", "Where are you coming from?", "Anything illegal on you?", "Have you been drinking?",
   "Did you see what happened?", "< Back", "Take a statement", "Take them home", "Save the shift",
-  "Hand over to sign", "Tear it up"};
+  "Hand over to sign", "Tear it up", "Partner", "Car", "Dog: sniff"};
 
 void notebook_input(const Input *in) {
   Notebook *nb = &G.nb;
@@ -454,7 +471,7 @@ int booking_available(void) {
 void radio_menu_open(void) {
   int k, parked = 0;
   float px = G.pl.p.x, pz = G.pl.p.z;
-  for (k = 0; k < MAX_CARS; k++) if (G.cars[k].active && !G.cars[k].kind && G.cars[k].state == CS_PARKED && dist2d(G.cars[k].p.x, G.cars[k].p.z, px, pz) < 40) parked = 1;
+  for (k = 0; k < MAX_CARS; k++) if (G.cars[k].active && !IS_SERVICE(&G.cars[k]) && G.cars[k].state == CS_PARKED && dist2d(G.cars[k].p.x, G.cars[k].p.z, px, pz) < 40) parked = 1;
   G.rmenu_n = 0;
   if (pursuit_car() >= 0 && !G.spike.active) G.rmenu_opt[G.rmenu_n++] = R_SPIKES;
   G.rmenu_opt[G.rmenu_n++] = R_CALL;
@@ -537,7 +554,8 @@ static void mdt_header(const char *title) {
   cv_rect(0, 0, 480, 272, MDT_BG);
   cv_rect(0, 0, 480, 20, 0x1B3A6BFF);
   cv_text(6, 6, 1, 0xFFFFFFFF, "POLITI  MDT");
-  snprintf(t, sizeof t, "31-14  %02d:%02d", (mins / 60) % 24, mins % 60);
+  static const char *RS[5] = {"PB1", "PB2", "PB3", "POB", "PFB"};
+  snprintf(t, sizeof t, "31-14 %s  %02d:%02d", RS[career_rank()], (mins / 60) % 24, mins % 60);
   cv_text(480 - cv_text_w(1, t) - 6, 6, 1, 0xFFFFFFFF, t);
   cv_text(84, 26, 1, MDT_AMB, title);
 }
@@ -835,7 +853,12 @@ void ui_draw_viewmodel(void) {
     for (i = 0; i < nb->nopt; i++) {
       float y = 150 + i * rh + (rh - 8) * 0.5f;
       if (i == nb->sel) cv_text(4, y, 1, INK_RED, ">");
-      cv_text(14, y, 1, i == nb->sel ? INK_RED : INK, OPT_TEXT[nb->opt[i]]);
+      const char *lab = OPT_TEXT[nb->opt[i]];
+      char lb[40];
+      static const char *CN[4] = {"Patrol car", "Unmarked car", "Van", "Dog unit"};
+      if (nb->opt[i] == OPT_PARTNER) { snprintf(lb, sizeof lb, "Partner: %s", G.partner_on ? "yes" : "alone"); lab = lb; }
+      if (nb->opt[i] == OPT_CAR) { snprintf(lb, sizeof lb, "Car: %s", CN[G.car_type & 3]); lab = lb; }
+      cv_text(14, y, 1, i == nb->sel ? INK_RED : INK, lab);
     }
     M4 pg = panel_matrix(m4_mul(m, m4_trans(0, 0, 0.001f)), 0.2f, 0.26f, 200, 260);
     ui_flush(pg);
@@ -932,14 +955,14 @@ void ui_draw_overlay(void) {
     cv_text(290, 270, 2, 0x7F93A6FF, "Starting shift in Halden...");
   } else if (G.mode == MODE_PAUSE) {
     static const char *HELP[] = {
-      "ON FOOT", "Left stick move, right stick look", "Rear pad tap: sprint on/off", "Rear swipe left/right: radar gun, phone",
+      "#ON FOOT", "Left stick move, right stick look", "Rear pad tap: sprint on/off", "Rear swipe left/right: radar gun, phone",
       "Rear swipe down: crouch   up: radio menu", "Two-finger rear tap: phone map", "X talk, act   Triangle get in car", "R use radar gun   L aim",
-      "", "IN THE CAR", "R / L drive, brake   Circle lights", "Rear tap: siren   swipe up: lights", "Rear swipe left/right: siren tone",
-      "SELECT or tap laptop: MDT   D-pad down: radio", "X at station bay or desk: book suspect", "Triangle: get out", "", "START: back to patrol", NULL};
+      "", "#IN THE CAR", "R / L drive, brake   Circle lights", "Rear tap: siren   swipe up: lights", "Rear swipe left/right: siren tone",
+      "SELECT or tap laptop: MDT   D-pad down: radio", "X at station bay or desk: book suspect", "Triangle: get out", "", "#START: back to patrol", NULL};
     int i;
     cv_rect(0, 0, SCREEN_W, SCREEN_H, 0x000000B0);
     cv_text(40, 24, 3, 0xFFFFFFFF, "PAUSED");
-    for (i = 0; HELP[i]; i++) cv_text(40, 70 + i * 24, 2, (HELP[i][0] >= 'A' && HELP[i][1] >= 'A' && HELP[i][1] <= 'Z') ? 0xE8B040FF : 0xD8E4EEFF, HELP[i]);
+    for (i = 0; HELP[i]; i++) cv_text(40, 70 + i * 24, 2, HELP[i][0] == '#' ? 0xE8B040FF : 0xD8E4EEFF, HELP[i][0] == '#' ? HELP[i] + 1 : HELP[i]);
     char t[64];
     snprintf(t, sizeof t, "Standing %d   Arrests %d   Convictions %d", G.reputation, G.arrests, G.convictions);
     cv_text(40, 510, 2, 0x7F93A6FF, t);
@@ -965,6 +988,12 @@ void ui_draw_overlay(void) {
     else cv_rect(479, 271, 3, 3, 0xFFFFFF90);
   }
   if (G.status_t > 0) cv_text(12, SCREEN_H - 20, 1, 0xFFFFFF90, G.status);
+  if (G.chat_t > 0 && G.mode == MODE_PLAY) {   /* what your partner says */
+    char t2[64]; snprintf(t2, sizeof t2, "Partner: %s", G.chat);
+    float w = cv_text_w(2, t2);
+    cv_rect(480 - w / 2 - 8, 500, w + 16, 26, 0x00000080);
+    cv_text(480 - w / 2, 505, 2, 0xF2E7C9FF, t2);
+  }
   if (G.show_stats) {   /* hidden developer stats: hold L + R and press START */
     char t[80]; int i, np = 0, nc = 0;
     for (i = 0; i < MAX_PEDS; i++) np += G.peds[i].active;

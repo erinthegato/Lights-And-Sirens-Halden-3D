@@ -2,7 +2,7 @@
 #   make pc      - playable PC version (SDL2 + OpenGL)
 #   make test    - headless test with OSMesa, writes screenshots to shots/
 SRC = src/mesh.c src/world.c src/hud.c src/models.c src/records.c src/actors.c src/gesture.c \
-      src/audio.c src/player.c src/ui.c src/game.c src/env.c src/voice.c
+      src/audio.c src/player.c src/ui.c src/game.c src/env.c src/voice.c src/career.c
 CFLAGS = -O2 -g -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -std=gnu99
 LIBS = -lm -lpthread
 

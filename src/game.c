@@ -38,6 +38,7 @@ void game_init(const char *data_dir) {
   G.pl.p = v3(LOCKER_X, 0, LOCKER_Z - 2.2f); G.pl.yaw = 0.6f; G.pl.stamina = 1;   /* shift starts in the locker room */
   G.pl.escort = G.pl.custody = -1;
   G.check_person = G.card_person = -1;
+  G.partner_ped = -1;
   records_load(data_dir);          /* records, cases and the saved shift (clock, weather, positions) */
   G.callout_timer = 25;
   G.mode = MODE_LOADING;
@@ -111,6 +112,12 @@ void game_frame(const Input *in, float dt) {
 
   callout_update(dt);
   actors_update(dt);
+  partner_update(dt);
+  { int k, nc = 0; float day = env_ambient(), inside = in_station(G.pl.p.x, G.pl.p.z) ? 0.2f : 1.0f;
+    for (k = 0; k < MAX_CARS; k++) nc += G.cars[k].active;
+    audio_set_ambient(G.pl.in_car ? 0 : clampf((day - 0.6f) * 2.5f, 0, 1) * (env_weather() >= 2 ? 0.2f : 1.0f) * inside,
+                      G.pl.in_car ? 0 : clampf((G.pl.p.z - 180) / 80, 0, 1) * inside, nc * 0.04f * inside); }
+  dog_update(dt);
   court_update(G.time);
   world_update(G.pl.p.x, G.pl.p.z);
   ui_touch_end_frame(in);
@@ -125,13 +132,16 @@ static void draw_patrol_car(M4 view) {
   M4 car = m4_mul(view, m4_mul(m4_trans(G.pc.p.x, 0, G.pc.p.z), m4_roty(G.pc.yaw)));
   glMatrixMode(GL_MODELVIEW);
   glLoadMatrixf(car.m);
-  model_draw(&M_POLICE);
+  model_draw(G.car_type == 1 ? &M_UNMARKED : G.car_type == 2 ? &M_VAN : &M_POLICE);
   /* blue lights: left and right pods take turns, each with a double flash */
   float ph = fmodf(G.pc.flash * 1.6f, 1.0f), fl = fmodf(G.pc.flash * 12.0f, 1.0f);
   int on_l = G.pc.lights && ph < 0.5f && fl < 0.55f, on_r = G.pc.lights && ph >= 0.5f && fl < 0.55f;
-  M4 l = m4_mul(car, m4_trans(-0.33f, 0, 0)), r = m4_mul(car, m4_trans(0.33f, 0, 0));
-  glLoadMatrixf(l.m); model_draw(on_l ? &M_POD_ON : &M_POD_OFF);
-  glLoadMatrixf(r.m); model_draw(on_r ? &M_POD_ON : &M_POD_OFF);
+  float py = G.car_type == 2 ? 0.86f : 0.0f, pz = G.car_type == 2 ? -1.25f : 0.0f;
+  M4 l = m4_mul(car, m4_trans(-0.33f, py, pz)), r = m4_mul(car, m4_trans(0.33f, py, pz));
+  if (G.car_type != 1) {   /* the unmarked car has its lights hidden in the grille */
+    glLoadMatrixf(l.m); model_draw(on_l ? &M_POD_ON : &M_POD_OFF);
+    glLoadMatrixf(r.m); model_draw(on_r ? &M_POD_ON : &M_POD_OFF);
+  }
   if (G.pl.in_car) {
     glLoadMatrixf(car.m);
     model_draw(&M_COCKPIT);
@@ -206,6 +216,7 @@ void game_render(void) {
   world_draw(G.view, eye, yaw, G.hfov);
   actors_draw(G.view);
   draw_patrol_car(G.view);
+  career_draw(G.view);
   ui_pass = 0;
   int screens = pl->in_car || dist2d(pl->p.x, pl->p.z, DESK_X, DESK_Z) < 30;
   if (screens) ui_draw_world_screens(G.view);

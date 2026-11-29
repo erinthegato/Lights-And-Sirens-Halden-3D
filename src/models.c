@@ -5,7 +5,7 @@
 
 PedParts PED_PARTS[PED_VARIANTS], OFFICER_PARTS;
 Model M_PED[PED_VARIANTS], M_CAR[CAR_COLORS], M_POLICE, M_POD_ON, M_POD_OFF;
-Model M_PRINTER, M_CROWBAR, M_EVMARKER, M_BAG, M_SPIKES, M_FORTRESS, M_OFFICER, M_VAN, M_TOW, M_COCKPIT, M_WHEEL, M_LAPTOP, M_RADAR, M_RADIO, M_PHONE, M_NOTEBOOK, M_IDCARD, M_MARKER, M_HANDS;
+Model M_BUS, M_BIKE, M_FERRY, M_UNMARKED, M_DOG, M_PRINTER, M_CROWBAR, M_EVMARKER, M_BAG, M_SPIKES, M_FORTRESS, M_OFFICER, M_VAN, M_TOW, M_COCKPIT, M_WHEEL, M_LAPTOP, M_RADAR, M_RADIO, M_PHONE, M_NOTEBOOK, M_IDCARD, M_MARKER, M_HANDS;
 
 static Model done(MeshB *b) { Model m = model_upload(b); mb_free(b); return m; }
 
@@ -158,6 +158,42 @@ void models_init(void) {
   static const uint32_t CARC[CAR_COLORS] = {0xC9CCD1, 0x1E1F22, 0x8E1B1B, 0x1E3F73, 0xE9E7E1, 0x4F6B4C, 0x6A6E75};
   for (i = 0; i < CAR_COLORS; i++) { car(&b, CARC[i], 0); M_CAR[i] = done(&b); }
   car(&b, 0xF4F4F2, 1); M_POLICE = done(&b);
+  car(&b, 0x3A3D42, 0);   /* unmarked: dark saloon, blue lights hidden in the grille */
+  mb_panel(&b, 1, -2.33f, -0.45f, -0.2f, 0.6f, 0.7f, 0x203A5C); mb_panel(&b, 1, -2.33f, 0.2f, 0.45f, 0.6f, 0.7f, 0x203A5C);
+  M_UNMARKED = done(&b);
+  /* police dog (German shepherd colours) */
+  mb_box(&b, -0.14f, 0.32f, -0.42f, 0.14f, 0.6f, 0.38f, 0x6A4A2A); mb_box(&b, -0.1f, 0.5f, -0.62f, 0.1f, 0.72f, -0.4f, 0x2A2018);
+  mb_box(&b, -0.05f, 0.5f, -0.74f, 0.05f, 0.6f, -0.6f, 0x2A2018); mb_box(&b, -0.09f, 0.72f, -0.5f, -0.03f, 0.82f, -0.46f, 0x2A2018); mb_box(&b, 0.03f, 0.72f, -0.5f, 0.09f, 0.82f, -0.46f, 0x2A2018);
+  { int k; for (k = 0; k < 4; k++) { float lx = k & 1 ? 0.07f : -0.12f, lz = k & 2 ? 0.28f : -0.32f; mb_box(&b, lx, 0, lz, lx + 0.05f, 0.34f, lz + 0.06f, 0x4A3420); } }
+  mb_box(&b, -0.03f, 0.45f, 0.38f, 0.03f, 0.52f, 0.62f, 0x2A2018);
+  M_DOG = done(&b);
+  { /* town bus: green and white, 12 m */
+    int k;
+    mb_box(&b, -1.25f, 0.35f, -6, 1.25f, 1.4f, 6, 0x2E7D4F);
+    mb_box(&b, -1.25f, 1.4f, -6, 1.25f, 3.1f, 6, 0xF0F0EC);
+    mb_panel(&b, 2, 1.255f, -5.6f, 5.2f, 1.55f, 2.6f, 0x26313C); mb_panel(&b, 3, -1.255f, -5.6f, 5.2f, 1.55f, 2.6f, 0x26313C);
+    mb_panel(&b, 1, -6.01f, -1.1f, 1.1f, 1.2f, 2.8f, 0x26313C); mb_panel(&b, 0, 6.01f, -1.0f, 1.0f, 1.7f, 2.7f, 0x26313C);
+    mb_panel(&b, 1, -6.02f, -0.9f, 0.9f, 2.82f, 3.05f, 0x151515); mb_text(&b, 1, -6.03f, 0, 3.0f, 0.03f, "1 SENTRUM", 0xF2C21B);
+    mb_text(&b, 2, 1.26f, 0, 1.25f, 0.06f, "OSTFOLD", 0xFFFFFF); mb_text(&b, 3, -1.26f, 0, 1.25f, 0.06f, "OSTFOLD", 0xFFFFFF);
+    for (k = 0; k < 2; k++) { float z = k ? 4.2f : -4.0f; mb_box(&b, -1.3f, 0, z - 0.5f, -1.0f, 0.9f, z + 0.5f, 0x1A1A1A); mb_box(&b, 1.0f, 0, z - 0.5f, 1.3f, 0.9f, z + 0.5f, 0x1A1A1A); }
+    M_BUS = done(&b);
+    /* cyclist */
+    mb_box(&b, -0.02f, 0, -0.8f, 0.02f, 0.66f, -0.3f, 0x1A1A1A); mb_box(&b, -0.02f, 0, 0.3f, 0.02f, 0.66f, 0.8f, 0x1A1A1A);
+    mb_box(&b, -0.025f, 0.5f, -0.6f, 0.025f, 0.56f, 0.6f, 0xB82020); mb_box(&b, -0.025f, 0.56f, 0.25f, 0.025f, 0.85f, 0.3f, 0xB82020);
+    mb_box(&b, -0.2f, 0.95f, -0.6f, 0.2f, 0.99f, -0.55f, 0x2A2A2A);
+    mb_box(&b, -0.18f, 0.9f, -0.2f, 0.18f, 1.45f, 0.25f, 0x2F6A8C); mb_box(&b, -0.11f, 1.45f, -0.25f, 0.11f, 1.7f, -0.03f, 0xE9C6A5);
+    mb_box(&b, -0.13f, 1.62f, -0.27f, 0.13f, 1.78f, 0.0f, 0xE04848);
+    mb_box(&b, -0.15f, 0.4f, -0.15f, -0.05f, 0.95f, 0.05f, 0x2A3442); mb_box(&b, 0.05f, 0.4f, -0.15f, 0.15f, 0.95f, 0.05f, 0x2A3442);
+    M_BIKE = done(&b);
+    /* harbour ferry */
+    mb_box(&b, -4.5f, -0.8f, -15, 4.5f, 1.4f, 15, 0xF2F2EE);
+    mb_panel(&b, 2, 4.51f, -15, 15, 0.2f, 0.8f, 0x1F4E8C); mb_panel(&b, 3, -4.51f, -15, 15, 0.2f, 0.8f, 0x1F4E8C);
+    mb_box(&b, -3.5f, 1.4f, -9, 3.5f, 4.0f, 7, 0xE8E6DE);
+    mb_panel(&b, 2, 3.51f, -8.5f, 6.5f, 2.6f, 3.5f, 0x26313C); mb_panel(&b, 3, -3.51f, -8.5f, 6.5f, 2.6f, 3.5f, 0x26313C);
+    mb_box(&b, -0.8f, 4.0f, 1, 0.8f, 6.5f, 3, 0x1F4E8C);
+    mb_text(&b, 2, 4.52f, 0, 1.3f, 0.09f, "HALDEN", 0x1F4E8C); mb_text(&b, 3, -4.52f, 0, 1.3f, 0.09f, "HALDEN", 0x1F4E8C);
+    M_FERRY = done(&b);
+  }
   /* police officer: dark uniform, yellow high-vis vest, cap */
   ped(&b, 0x1F2533, 0x1F2533, 0xE2BC98, 0x2B1E14); officer_extras(&b); M_OFFICER = done(&b);
   ped_part(&b, 0, 0x1F2533, 0x1F2533, 0xE2BC98, 0x2B1E14); officer_extras(&b); OFFICER_PARTS.part[0] = done(&b);

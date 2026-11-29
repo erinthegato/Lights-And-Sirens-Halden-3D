@@ -66,6 +66,15 @@ Resting your fingers on the rear pad does nothing: only short taps and quick swi
 - **Evidence**: bag crowbars and stolen goods at scenes, lift fingerprints and the lab names the suspect (wanted if they got away).
 - **Pursuits**: fleeing cars swerve round traffic; PIT them (nudge a back corner at speed) or ask the radio for a spike strip.
 - **Night**: windows light up; walk animation for people; the shift (clock, weather, where you are) is saved.
+- **Career**: experience from convictions, fines and arrests gives ranks (Politibetjent 1 up to Politiforstebetjent).
+  Ranks unlock the unmarked car, the van and the dog unit (the dog sniffs for drugs). Pick at the lockers.
+- **Partner**: take a ride-along partner at the lockers. They sit next to you, get out with you, chase runners and chat.
+- **Forelegg printer**: the ticket prints out, you hand it over, they sign it (or refuse and it goes to court).
+- **Smarter traffic**: cars pull aside for your siren, use indicators and hazards, pass parked cars.
+- **Car damage**: crashes make the car slower and pull to one side, then smoke; park in the station bay to repair.
+- **Town life**: buses with stops, cyclists, the Halden ferry crossing the harbour, birds, gulls and traffic hum.
+- **Less pop-in**: a cheap outline of the whole town is drawn beyond the loaded chunks.
+- **Settings** on the pause screen: invert look, look speed, swipe sensitivity, volume, voice volume, quality, rear touchpad on/off.
 - Records and court cases are saved in `ux0:data/LASH3D/`.
 - Hidden stats (FPS, quality, chunks): hold L + R and press START. Quality drops automatically if the Vita
   can't keep 27 fps.
@@ -106,6 +115,7 @@ src/gesture.c  rear touchpad tap / swipe detection
 src/ui.c       notebook, ID card, radio + radio menu, radar, phone, MDT, booking, callouts
 src/env.c      day/night, lamps, headlights, blue light glow, rain and snow
 src/voice.c    voice clip playback (radio filter for dispatch)
+src/career.c   ranks, unlockable cars, partner, police dog
 src/records.c  people, vehicles, charges, reports, court
 src/audio.c    siren, horn, engine, radio chirp, breathing
 src/main_vita.c / main_pc.c   platforms;  tests/headless.c   the scripted test

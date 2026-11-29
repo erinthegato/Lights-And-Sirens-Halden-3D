@@ -149,7 +149,8 @@ void env_draw_lights(M4 view) {
     Car *c = &G.cars[i];
     if (!c->active || fmodf(G.time * 1.7f, 1.0f) > 0.5f) continue;
     int haz = c->state == CS_STOPPED || c->state == CS_PARKED || c->yield_t > 0, right = c->phase == 1 && c->nd == (c->d + 1) % 4, left = c->phase == 1 && c->nd == (c->d + 3) % 4;
-    if (c->kind) haz = 0;
+    if (c->kind && c->kind != SV_BUS) haz = 0;
+    if (c->kind == SV_BUS && c->stop_t > 0) haz = 1;
     if (right || haz) { glow(car_point(c->p, c->yaw, 0.85f, 0.78f, -2.3f), cr, cu, 0.25f, 1, 0.55f, 0.05f, 0.9f); glow(car_point(c->p, c->yaw, 0.85f, 0.78f, 2.3f), cr, cu, 0.25f, 1, 0.55f, 0.05f, 0.9f); }
     if (left || haz) { glow(car_point(c->p, c->yaw, -0.85f, 0.78f, -2.3f), cr, cu, 0.25f, 1, 0.55f, 0.05f, 0.9f); glow(car_point(c->p, c->yaw, -0.85f, 0.78f, 2.3f), cr, cu, 0.25f, 1, 0.55f, 0.05f, 0.9f); }
   }
@@ -157,8 +158,9 @@ void env_draw_lights(M4 view) {
     float ph = fmodf(G.pc.flash * 1.6f, 1.0f), fl = fmodf(G.pc.flash * 12.0f, 1.0f);
     int on_l = ph < 0.5f && fl < 0.55f, on_r = ph >= 0.5f && fl < 0.55f;
     float k = 0.35f + 0.65f * night;
-    if (on_l) glow(car_point(G.pc.p, G.pc.yaw, -0.33f, 1.6f, 0.02f), cr, cu, 1.3f, 0.3f, 0.55f, 1, k);
-    if (on_r) glow(car_point(G.pc.p, G.pc.yaw, 0.33f, 1.6f, 0.02f), cr, cu, 1.3f, 0.3f, 0.55f, 1, k);
+    float ly = G.car_type == 2 ? 2.46f : G.car_type == 1 ? 0.65f : 1.6f, lz = G.car_type == 2 ? 1.25f : G.car_type == 1 ? 2.36f : -0.02f;
+    if (on_l) glow(car_point(G.pc.p, G.pc.yaw, -0.33f, ly, -lz), cr, cu, 1.3f, 0.3f, 0.55f, 1, k);
+    if (on_r) glow(car_point(G.pc.p, G.pc.yaw, 0.33f, ly, -lz), cr, cu, 1.3f, 0.3f, 0.55f, 1, k);
     if (on_l || on_r) glow(v3(G.pc.p.x, 0.07f, G.pc.p.z), gx, gz, 10.0f, 0.2f, 0.4f, 1, 0.08f + 0.22f * night);
   }
   if (!nev) return;

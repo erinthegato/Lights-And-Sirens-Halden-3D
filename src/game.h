@@ -95,7 +95,7 @@ M4 panel_matrix(M4 base, float w, float h, float cw, float ch);
 typedef struct { Model part[5]; } PedParts;   /* body, left leg, right leg, left arm, right arm */
 extern PedParts PED_PARTS[PED_VARIANTS], OFFICER_PARTS;
 extern Model M_PED[PED_VARIANTS], M_CAR[CAR_COLORS], M_POLICE, M_POD_ON, M_POD_OFF;
-extern Model M_PRINTER, M_CROWBAR, M_EVMARKER, M_BAG, M_SPIKES, M_FORTRESS, M_OFFICER, M_VAN, M_TOW, M_COCKPIT, M_WHEEL, M_LAPTOP, M_RADAR, M_RADIO, M_PHONE, M_NOTEBOOK, M_IDCARD, M_MARKER, M_HANDS;
+extern Model M_BUS, M_BIKE, M_FERRY, M_UNMARKED, M_DOG, M_PRINTER, M_CROWBAR, M_EVMARKER, M_BAG, M_SPIKES, M_FORTRESS, M_OFFICER, M_VAN, M_TOW, M_COCKPIT, M_WHEEL, M_LAPTOP, M_RADAR, M_RADIO, M_PHONE, M_NOTEBOOK, M_IDCARD, M_MARKER, M_HANDS;
 void models_init(void);
 
 /* ---------------- people, vehicles, reports and court (records.c) ---------------- */
@@ -164,6 +164,7 @@ typedef struct {
   int officer, unit, hold;            /* backup officer (and their car); hold: kept cuffed by backup */
   float anim, moving;                 /* walk cycle */
   int role;                           /* 0 none, 1 victim, 2 missing person, 3 driver at an accident */
+  int partner;                        /* your ride-along partner */
 } Ped;
 enum { CS_DRIVE, CS_PULLING, CS_STOPPED, CS_PARKED, CS_FLEE, CS_SPIN };
 typedef struct {
@@ -173,10 +174,13 @@ typedef struct {
   int kind, svc_state, lights;        /* kind: 0 traffic, 1 backup, 2 prisoner van, 3 tow truck */
   float dest_x, dest_z, svc_t;
   int flat; float spin_t, wait_t;     /* tyres shredded by a spike strip; PIT spin; time waiting at a junction */
-  float yield_t, damage, stuck_t;     /* pulling aside for a siren; crash damage 0..1; time stuck behind something */
+  float yield_t, damage, stuck_t, stop_t;   /* stop_t: bus waiting at a stop */
+  float _pad;
+      /* pulling aside for a siren; crash damage 0..1; time stuck behind something */
 } Car;
 typedef struct { int active; float x, z, yaw, t; } Spike;
-enum { SV_NONE, SV_BACKUP, SV_VAN, SV_TOW };
+enum { SV_NONE, SV_BACKUP, SV_VAN, SV_TOW, SV_BUS, SV_BIKE };   /* 1-3 come when called; buses and bikes are town life */
+#define IS_SERVICE(c) ((c)->kind >= SV_BACKUP && (c)->kind <= SV_TOW)
 enum { SVS_DRIVING, SVS_ON_SCENE, SVS_LEAVING };
 #define MAX_PEDS 22
 #define MAX_CARS 12
@@ -210,6 +214,7 @@ void audio_set_breath(float amount);
 void audio_chirp(void);
 void audio_horn(int on);
 void audio_set_rain(float amount);
+void audio_set_ambient(float birds, float gulls, float hum);
 void audio_set_volume(float master, float voice);
 void settings_load(const char *dir);
 void settings_save(const char *dir);
@@ -247,7 +252,7 @@ enum { MODE_LOADING, MODE_PLAY, MODE_PAUSE };
 enum { EQ_HANDS, EQ_RADAR, EQ_PHONE, EQ_COUNT };
 enum { OPT_ID, OPT_SEARCH, OPT_BREATH, OPT_FINE, OPT_WARN, OPT_ARREST, OPT_ORDER_OUT,
        OPT_RELEASE, OPT_PLATE, OPT_ESCORT, OPT_CLOSE, OPT_ASK, OPT_Q_GOING, OPT_Q_FROM, OPT_Q_ILLEGAL,
-       OPT_Q_DRINK, OPT_Q_SAW, OPT_BACK, OPT_STATEMENT, OPT_RESOLVE, OPT_SAVE, OPT_HANDOVER, OPT_TEAR, OPT_COUNT };
+       OPT_Q_DRINK, OPT_Q_SAW, OPT_BACK, OPT_STATEMENT, OPT_RESOLVE, OPT_SAVE, OPT_HANDOVER, OPT_TEAR, OPT_PARTNER, OPT_CAR, OPT_SNIFF, OPT_COUNT };
 enum { MDT_HOME, MDT_PERSONS, MDT_VEHICLES, MDT_REPORTS, MDT_COURT, MDT_BOOKING, MDT_PAGES };
 enum { CO_NONE, CO_SHOPLIFT, CO_ASSAULT, CO_SUSPICIOUS, CO_SPEEDER, CO_STOLEN, CO_DUI,
        CO_BURGLARY, CO_DOMESTIC, CO_ACCIDENT, CO_MISSING, CO_TYPES };
@@ -292,6 +297,9 @@ typedef struct {
   unsigned held, pressed;
   float cam_shake;
   Settings set; int set_sel;
+  int partner_on, partner_ped, partner_in_car; float chat_t; char chat[48];   /* ride-along partner and what they say */
+  float ferry_x, ferry_dir;
+  int car_type, dog_on; V3 dog_p; float dog_yaw, dog_anim;               /* 0 patrol, 1 unmarked, 2 van, 3 dog unit */
   int show_stats, quality; float fps, slow_t, fast_t;
   float fog_end, detail_dist;             /* lowered automatically if the Vita can't keep up */
   M4 proj, view; V3 eye; float cam_yaw, hfov;
@@ -330,6 +338,14 @@ void exhibit_collect(int i);
 void radio_menu_open(void);
 void radio_menu_input(const Input *in);
 int booking_available(void);
+int career_xp(void);
+int career_rank(void);
+const char *rank_name(int r);
+int car_unlocked(int type);
+void partner_say(const char *s);
+void partner_update(float dt);
+void dog_update(float dt);
+void career_draw(M4 view);
 void callout_offer(void);
 void callout_accept(void);
 #endif

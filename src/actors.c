@@ -63,7 +63,7 @@ int ped_spawn_at(float x, float z, int person, int callout) {
     float bd = -1; int k;
     for (k = 0; k < MAX_PEDS; k++) {
       Ped *q = &G.peds[k];
-      if (q->callout || q->state == PS_ESCORT || q->state == PS_CUFFED || q->state == PS_STOPPED) continue;
+      if (q->officer || q->callout || q->state == PS_ESCORT || q->state == PS_CUFFED || q->state == PS_STOPPED) continue;
       float d = dist2d(q->p.x, q->p.z, G.pl.p.x, G.pl.p.z);
       if (d > bd) { bd = d; i = k; }
     }
@@ -168,7 +168,7 @@ static void ped_update(Ped *pd, int idx, float dt) {
   }
   case PS_OFFICER: {
     int k, t = -1; float bd = 45;
-    if (pd->unit >= 0) for (k = 0; k < MAX_PEDS; k++) {
+    if (pd->unit >= 0 || pd->partner) for (k = 0; k < MAX_PEDS; k++) {
       Ped *q = &G.peds[k];
       if (!q->active || q->state != PS_FLEE) continue;
       float d = dist2d(q->p.x, q->p.z, pd->p.x, pd->p.z);
@@ -181,9 +181,10 @@ static void ped_update(Ped *pd, int idx, float dt) {
       if (bd < 1.3f) {
         q->state = PS_CUFFED; q->timer = 0; PERS[q->person].held = 1;
         if (G.pl.escort < 0) G.pl.escort = t; else q->hold = 1;
-        radio_say("Backup 31-22: suspect detained on %s.", world_street_at(q->p.x, q->p.z));
+        if (pd->partner) partner_say("Got them! They're all yours.");
+        else radio_say("Backup 31-22: suspect detained on %s.", world_street_at(q->p.x, q->p.z));
       }
-    } else if (pd->unit < 0) {   /* stood down: back to the car and away */
+    } else if (pd->unit < 0 && !pd->partner) {   /* stood down: back to the car and away */
       int u = -1 - pd->unit;
       Car *c = &G.cars[u];
       ped_move(pd, c->p.x, c->p.z, 2.2f, dt);
@@ -193,11 +194,11 @@ static void ped_update(Ped *pd, int idx, float dt) {
       }
     } else {        /* stay near the officer */
       float tx = G.pl.p.x + fwdz(G.pl.yaw) * 2.2f - fwdx(G.pl.yaw) * 1.5f, tz = G.pl.p.z - fwdx(G.pl.yaw) * 2.2f - fwdz(G.pl.yaw) * 1.5f;
-      if (G.pl.in_car) { tx = G.cars[pd->unit].p.x + 2; tz = G.cars[pd->unit].p.z; }
+      if (G.pl.in_car) { if (pd->partner) { tx = G.pc.p.x - fwdz(G.pc.yaw) * 1.7f; tz = G.pc.p.z + fwdx(G.pc.yaw) * 1.7f; } else { tx = G.cars[pd->unit].p.x + 2; tz = G.cars[pd->unit].p.z; } }
       float d = dist2d(pd->p.x, pd->p.z, tx, tz);
       if (d > 1.0f) ped_move(pd, tx, tz, d > 8 ? 4.5f : 1.6f, dt); else ped_turn_to_player(pd);
       world_collide(&pd->p.x, &pd->p.z, 0.35f, 0.1f);
-      if (dist2d(pd->p.x, pd->p.z, G.pl.p.x, G.pl.p.z) > 150) { pd->unit = -1 - pd->unit; }
+      if (!pd->partner && dist2d(pd->p.x, pd->p.z, G.pl.p.x, G.pl.p.z) > 150) { pd->unit = -1 - pd->unit; }
     }
     break;
   }
@@ -227,9 +228,10 @@ static float lane_x(int d) { return DIRX[(d + 1) % 4] * 2.0f; }
 static float lane_z(int d) { return DIRZ[(d + 1) % 4] * 2.0f; }
 static int road_limit(int ix, int iz) { return world_town(ix, iz) ? 50 : 80; }
 
+static float kerb(const Car *c) { return c->kind == SV_BIKE ? 1.75f : 1.0f; }
 static void car_set_target(Car *c) {
-  if (c->phase == 0) { c->tx = icx(c->ix) - DIRX[c->d] * 7 + lane_x(c->d); c->tz = icz(c->iz) - DIRZ[c->d] * 7 + lane_z(c->d); }
-  else { c->tx = icx(c->ix) + DIRX[c->nd] * 7 + lane_x(c->nd); c->tz = icz(c->iz) + DIRZ[c->nd] * 7 + lane_z(c->nd); }
+  if (c->phase == 0) { c->tx = icx(c->ix) - DIRX[c->d] * 7 + lane_x(c->d) * kerb(c); c->tz = icz(c->iz) - DIRZ[c->d] * 7 + lane_z(c->d) * kerb(c); }
+  else { c->tx = icx(c->ix) + DIRX[c->nd] * 7 + lane_x(c->nd) * kerb(c); c->tz = icz(c->iz) + DIRZ[c->nd] * 7 + lane_z(c->nd) * kerb(c); }
 }
 
 static int car_slot(void) { int i; for (i = 0; i < MAX_CARS; i++) if (!G.cars[i].active) return i; return -1; }
@@ -315,7 +317,7 @@ static void car_drive(Car *c, int idx, float dt, float speed_mul) {
     int opts[3], n = 0, k, straight = -1;
     for (k = 0; k < 4; k++) if (k != (c->d + 2) % 4 && world_exit(c->ix, c->iz, k)) { if (k == c->d) straight = n; opts[n++] = k; }
     if (!n) c->nd = (c->d + 2) % 4;
-    else if (c->kind && c->svc_state == SVS_DRIVING) {   /* a unit on its way: the exit that gets closest */
+    else if (IS_SERVICE(c) && c->svc_state == SVS_DRIVING) {   /* a unit on its way: the exit that gets closest */
       float bd = 1e9f; int j;
       for (j = 0; j < n; j++) {
         float dd = dist2d(icx(c->ix + DIRX[opts[j]]), icz(c->iz + DIRZ[opts[j]]), c->dest_x, c->dest_z);
@@ -348,6 +350,8 @@ static void car_drive(Car *c, int idx, float dt, float speed_mul) {
     else { const Ped *q = &G.peds[k - MAX_CARS]; if (!q->active) continue; ox = q->p.x; oz = q->p.z; w = 1.4f; }
     int still = (k == -1 && fabsf(G.pc.speed) < 0.5f) || (k >= 0 && k < MAX_CARS && (G.cars[k].state == CS_PARKED || G.cars[k].state == CS_STOPPED));
     float ax = ox - c->p.x, az = oz - c->p.z, along = ax * fx + az * fz, lat = fabsf(ax * rx + az * rz);
+    if (k >= 0 && k < MAX_CARS && G.cars[k].kind == SV_BUS) along -= 4.5f;
+    if (c->kind == SV_BIKE) w = 1.0f;
     if (along > 0 && along < 16 && lat < w) {
       if (speed_mul > 1.0f && along > 4.5f) dodge = 1;   /* running from the police: go round it */
       else if ((still && along > 4.0f) || (c->stuck_t > 4 && along > 1.2f)) { dodge = 1; ts = fminf(ts, c->stuck_t > 4 ? 2.5f : 5.0f); }   /* pass a parked car (or anything blocking for long) */
@@ -403,7 +407,7 @@ int service_call(int kind) {
     float bd = -1; int k;
     for (k = 0; k < MAX_CARS; k++) {
       Car *o = &G.cars[k];
-      if (o->kind || o->callout || o->state != CS_DRIVE) continue;
+      if (IS_SERVICE(o) || o->callout || o->state != CS_DRIVE) continue;
       float d = dist2d(o->p.x, o->p.z, px, pz);
       if (d > bd) { bd = d; i = k; }
     }
@@ -457,7 +461,7 @@ static void service_on_scene(int idx, float dt) {
     int k, best = -1; float bd = 35;
     for (k = 0; k < MAX_CARS; k++) {
       Car *o = &G.cars[k];
-      if (!o->active || o->kind || o->state != CS_PARKED) continue;
+      if (!o->active || IS_SERVICE(o) || o->state != CS_PARKED) continue;
       float d = dist2d(o->p.x, o->p.z, c->p.x, c->p.z);
       if (d < bd) { bd = d; best = k; }
     }
@@ -476,11 +480,18 @@ static void car_update(Car *c, int idx, float dt) {
   switch (c->state) {
   case CS_DRIVE: {
     if (c->yield_t > 0) c->yield_t -= dt;
-    if (!c->kind && G.pc.siren && G.pl.in_car && c->yield_t <= 0) {   /* siren coming up behind: pull aside */
+    if (c->kind != SV_BACKUP && c->kind != SV_VAN && c->kind != SV_TOW && G.pc.siren && G.pl.in_car && c->yield_t <= 0) {   /* siren coming up behind: pull aside */
       float ax = G.pc.p.x - c->p.x, az = G.pc.p.z - c->p.z, along = ax * fx + az * fz;
       if (along < -3 && along > -40 && fabsf(ax * -fz + az * fx) < 4 && G.pc.speed > 5) c->yield_t = 3.5f;
     }
+    if (c->kind == SV_BUS && c->stop_t > 0) break;
     car_drive(c, idx, dt, c->kind == SV_BACKUP && c->svc_state == SVS_DRIVING ? 1.3f : 1.0f);
+    if (c->kind == SV_BUS) {   /* buses wait at stops now and then */
+      c->stop_t -= dt;
+      if (c->stop_t < -40) c->stop_t = 7;
+      if (c->stop_t > 0) { c->speed = approach(c->speed, 0, 6 * dt); }
+    }
+    if (c->kind >= SV_BUS) break;
     if (c->kind) {
       if (c->svc_state == SVS_DRIVING && dist2d(c->p.x, c->p.z, c->dest_x, c->dest_z) < 30) {
         c->state = CS_PULLING; c->tx = c->dest_x; c->tz = c->dest_z;
@@ -513,13 +524,13 @@ static void car_update(Car *c, int idx, float dt) {
     c->p.x += fwdx(c->yaw) * c->speed * dt; c->p.z += fwdz(c->yaw) * c->speed * dt;
     if (d < 2.5f || c->speed < 0.3f) {
       c->state = CS_STOPPED; c->speed = 0;
-      if (c->kind) service_arrived(idx); else PERS[c->driver].stops++;
+      if (IS_SERVICE(c)) service_arrived(idx); else PERS[c->driver].stops++;
     }
     break;
   }
   case CS_STOPPED: case CS_PARKED:
     c->speed = 0;
-    if (c->kind) service_on_scene(idx, dt);
+    if (IS_SERVICE(c)) service_on_scene(idx, dt);
     break;
   case CS_SPIN:   /* PIT: spins round and slides to a stop */
     c->spin_t += dt;
@@ -569,7 +580,7 @@ void actors_update(float dt) {
     Car *c = &G.cars[i];
     if (!c->active) continue;
     car_update(c, i, dt);
-    int keep = c->state == CS_SPIN || (c->kind && c->svc_state != SVS_LEAVING) || c->callout || c->state == CS_STOPPED || c->state == CS_PULLING || c->state == CS_FLEE;
+    int keep = c->state == CS_SPIN || (IS_SERVICE(c) && c->svc_state != SVS_LEAVING) || c->callout || c->state == CS_STOPPED || c->state == CS_PULLING || c->state == CS_FLEE;
     if (c->active && !keep && dist2d(c->p.x, c->p.z, px, pz) > 200) car_free(c);
     if (c->active && c->state == CS_PARKED && dist2d(c->p.x, c->p.z, px, pz) > 160) car_free(c);
   }
@@ -595,13 +606,26 @@ void actors_update(float dt) {
     }
   }
   if (G.spike.active && (G.spike.t -= dt) <= 0) G.spike.active = 0;
+  /* the harbour ferry crosses back and forth */
+  if (G.ferry_dir == 0) G.ferry_dir = 1;
+  G.ferry_x += G.ferry_dir * 4.0f * dt;
+  if (G.ferry_x > 260 || G.ferry_x < -260) G.ferry_dir = -G.ferry_dir;
   spawn_t -= dt;
   if (spawn_t <= 0) {
     int np = 0, nc = 0;
     for (i = 0; i < MAX_PEDS; i++) np += G.peds[i].active;
     for (i = 0; i < MAX_CARS; i++) nc += G.cars[i].active;
     if (np < MAX_PEDS - 4) ped_spawn_walking(px, pz);
-    if (nc < MAX_CARS - 2) car_spawn_near(px, pz, 70, 170, 0);
+    if (nc < MAX_CARS - 2) {
+      int i2 = car_spawn_near(px, pz, 70, 170, 0), nb = 0, nk = 0, j;
+      for (j = 0; j < MAX_CARS; j++) if (G.cars[j].active) { nb += G.cars[j].kind == SV_BUS; nk += G.cars[j].kind == SV_BIKE; }
+      if (i2 >= 0 && world_town(cfloor(G.cars[i2].p.x), cfloor(G.cars[i2].p.z))) {
+        Car *nc2 = &G.cars[i2];
+        int r = rand() % 100;
+        if (r < 12 && nb < 1) { nc2->kind = SV_BUS; nc2->cruise = 10.5f; nc2->stop_t = -(rand() % 30); PERS[nc2->driver].truth = 0; PERS[nc2->driver].drunk = 0; nc2->weave = 0; }
+        else if (r < 30 && nk < 2) { nc2->kind = SV_BIKE; nc2->cruise = 5.0f; nc2->speed = 4; PERS[nc2->driver].truth = 0; nc2->weave = 0; car_set_target(nc2); }
+      }
+    }
     spawn_t = 0.35f;
   }
 }
@@ -612,6 +636,9 @@ void actors_draw(M4 view) {
   for (i = 0; i < MAX_EXHIBITS; i++) if (G.ex[i].active) {
     M4 em = m4_mul(view, m4_mul(m4_trans(G.ex[i].x, 0.02f, G.ex[i].z), m4_roty(G.ex[i].yaw))); glLoadMatrixf(em.m);
     model_draw(G.ex[i].type == EXH_CROWBAR ? &M_CROWBAR : G.ex[i].type == EXH_PRINTS ? &M_EVMARKER : &M_BAG);
+  }
+  if (dist2d(G.ferry_x, 330, G.eye.x, G.eye.z) < 500) {
+    M4 fm = m4_mul(view, m4_mul(m4_trans(G.ferry_x, 0, 330), m4_roty(G.ferry_dir > 0 ? -PI / 2 : PI / 2))); glLoadMatrixf(fm.m); model_draw(&M_FERRY);
   }
   if (G.spike.active) { M4 sm = m4_mul(view, m4_mul(m4_trans(G.spike.x, 0.02f, G.spike.z), m4_roty(G.spike.yaw))); glLoadMatrixf(sm.m); model_draw(&M_SPIKES); }
   for (i = 0; i < MAX_PEDS; i++) {
@@ -649,6 +676,8 @@ void actors_draw(M4 view) {
       glLoadMatrixf(r.m); model_draw(c->lights && ph >= 0.5f && fl < 0.55f ? &M_POD_ON : &M_POD_OFF);
     } else if (c->kind == SV_VAN) model_draw(&M_VAN);
     else if (c->kind == SV_TOW) model_draw(&M_TOW);
+    else if (c->kind == SV_BUS) model_draw(&M_BUS);
+    else if (c->kind == SV_BIKE) model_draw(&M_BIKE);
     else model_draw(&M_CAR[c->color]);
   }
 }

@@ -212,6 +212,10 @@ int main(int argc, char **argv) {
     select_opt(OPT_ID); press(BTN_CROSS); frames(10);
     shot("16_traffic_stop");
     select_opt(OPT_FINE); press(BTN_CROSS);
+    CHECK(G.ticket.active, "the forelegg printer prints a ticket");
+    frames(50); shot("16b_ticket");
+    CHECK(select_opt(OPT_HANDOVER), "hand the ticket over to sign");
+    press(BTN_CROSS); frames(20); shot("16c_ticket_signed");
     CHECK(ncases == 2, "forelegg for speeding written");
     select_opt(OPT_WARN); press(BTN_CROSS); frames(30);
     CHECK(c->state == CS_DRIVE, "driver drives on");
@@ -345,7 +349,7 @@ int main(int argc, char **argv) {
       int ti = -1; for (k2 = 0; k2 < G.rmenu_n; k2++) if (G.rmenu_opt[k2] == 4) ti = k2;
       CHECK(ti >= 0, "radio offers a tow truck next to a parked car");
       G.rmenu_sel = ti; press(BTN_CROSS);
-      for (t = 0; t < 30 * 120 && G.cars[pc2].active; t++) frames(1);
+      { int tw = service_active(SV_TOW); for (t = 0; t < 30 * 120 && G.cars[pc2].active; t++) { frames(1); if (t % 300 == 0 && tw >= 0) printf("     tow: state %d svc %d pos %.0f %.0f spd %.1f dest %.0f %.0f\n", G.cars[tw].state, G.cars[tw].svc_state, G.cars[tw].p.x, G.cars[tw].p.z, G.cars[tw].speed, G.cars[tw].dest_x, G.cars[tw].dest_z); } }
       CHECK(!G.cars[pc2].active && VEH[plate_veh].impounded, "tow truck takes the car to the impound lot (%.0f s)", t / 30.0f);
     }
     radio_menu_open(); for (k2 = 0; k2 < G.rmenu_n; k2++) if (G.rmenu_opt[k2] == 2) G.rmenu_sel = k2; press(BTN_CROSS);

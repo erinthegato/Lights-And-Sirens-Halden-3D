@@ -4,7 +4,9 @@
 #include "game.h"
 
 static volatile int a_siren, a_tone, a_horn, a_engine_on, a_chirp;
-static volatile float a_speed, a_breath, a_rain;
+static volatile float a_speed, a_breath, a_rain, a_master = 1, a_voice = 1;
+void audio_set_volume(float master, float voice) { a_master = master; a_voice = voice; }
+float audio_voice_volume(void) { return a_voice * a_master; }
 static float ph_siren, ph_siren_lfo, ph_horn, ph_eng, ph_breath, chirp_t, noise_lp;
 
 void audio_set_siren(int on, int tone) { a_siren = on; a_tone = tone; }
@@ -59,7 +61,7 @@ void game_audio_mix(int16_t *out, int frames, int rate) {
     if (ph_horn > 1000) ph_horn -= 1000;
     if (ph_siren_lfo > 1000) ph_siren_lfo -= 1000;
     if (ph_breath > 1000) ph_breath -= 1000;
-    s = clampf(s, -1, 1);
+    s = clampf(s * a_master, -1, 1);
     out[i * 2] = out[i * 2 + 1] = (int16_t)(s * 26000);
   }
   voice_mix(out, frames, rate);

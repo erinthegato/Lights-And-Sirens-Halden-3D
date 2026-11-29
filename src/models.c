@@ -5,7 +5,7 @@
 
 PedParts PED_PARTS[PED_VARIANTS], OFFICER_PARTS;
 Model M_PED[PED_VARIANTS], M_CAR[CAR_COLORS], M_POLICE, M_POD_ON, M_POD_OFF;
-Model M_CROWBAR, M_EVMARKER, M_BAG, M_SPIKES, M_FORTRESS, M_OFFICER, M_VAN, M_TOW, M_COCKPIT, M_WHEEL, M_LAPTOP, M_RADAR, M_RADIO, M_PHONE, M_NOTEBOOK, M_IDCARD, M_MARKER, M_HANDS;
+Model M_PRINTER, M_CROWBAR, M_EVMARKER, M_BAG, M_SPIKES, M_FORTRESS, M_OFFICER, M_VAN, M_TOW, M_COCKPIT, M_WHEEL, M_LAPTOP, M_RADAR, M_RADIO, M_PHONE, M_NOTEBOOK, M_IDCARD, M_MARKER, M_HANDS;
 
 static Model done(MeshB *b) { Model m = model_upload(b); mb_free(b); return m; }
 
@@ -236,6 +236,7 @@ void models_init(void) {
   mb_box(&b, -0.045f, -0.2f, 0.02f, 0.045f, -0.06f, 0.4f, 0x1E2A44);   /* sleeve */
   mb_box(&b, -0.04f, -0.1f, -0.03f, 0.04f, -0.02f, 0.04f, 0xE2BC98);    /* hand */
   M_HANDS = done(&b);
+  mb_box(&b, -0.045f, -0.07f, -0.03f, 0.045f, 0.05f, 0.0f, 0x2A2C30); mb_box(&b, -0.038f, 0.05f, -0.02f, 0.038f, 0.056f, -0.01f, 0x111111); M_PRINTER = done(&b);
 
   mb_cone(&b, 0, 0, 0, 0.45f, -0.9f, 0xF2C21B, 4);
   mb_cone(&b, 0, 0, 0, 0.45f, 0.12f, 0xF2C21B, 4);

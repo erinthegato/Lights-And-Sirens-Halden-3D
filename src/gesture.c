@@ -17,7 +17,7 @@ int gesture_update(Gesture *g, int n, const float *xs, const float *ys, float dt
     float dx = g->x - g->sx, dy = (g->y - g->sy) * 0.56f;   /* the pad is wider than it is tall */
     float d = sqrtf(dx * dx + dy * dy);
     if (g->t < TAP_TIME && d < TAP_MOVE) ev = g->maxf >= 2 ? G_TWO_TAP : G_TAP;
-    else if (g->t < SWIPE_TIME && d > SWIPE_MOVE * 0.8f) {
+    else if (g->t < SWIPE_TIME && d > SWIPE_MOVE * (1.2f - 0.2f * G.set.gesture)) {   /* sensitivity 1..3 */
       if (fabsf(dx) > fabsf(dy)) ev = dx > 0 ? G_SWIPE_R : G_SWIPE_L;
       else ev = dy > 0 ? G_SWIPE_D : G_SWIPE_U;
     }

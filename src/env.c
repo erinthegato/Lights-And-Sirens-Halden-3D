@@ -145,6 +145,14 @@ void env_draw_lights(M4 view) {
     float ph = fmodf(G.time * 1.6f + i * 0.3f, 1.0f), fl = fmodf(G.time * 12.0f, 1.0f), k = 0.35f + 0.65f * night;
     if (fl < 0.55f) glow(car_point(c->p, c->yaw, ph < 0.5f ? -0.33f : 0.33f, 1.6f, 0.02f), cr, cu, 1.3f, 0.3f, 0.55f, 1, k);
   }
+  for (i = 0; i < MAX_CARS; i++) {   /* indicators when turning, hazards when stopped */
+    Car *c = &G.cars[i];
+    if (!c->active || fmodf(G.time * 1.7f, 1.0f) > 0.5f) continue;
+    int haz = c->state == CS_STOPPED || c->state == CS_PARKED || c->yield_t > 0, right = c->phase == 1 && c->nd == (c->d + 1) % 4, left = c->phase == 1 && c->nd == (c->d + 3) % 4;
+    if (c->kind) haz = 0;
+    if (right || haz) { glow(car_point(c->p, c->yaw, 0.85f, 0.78f, -2.3f), cr, cu, 0.25f, 1, 0.55f, 0.05f, 0.9f); glow(car_point(c->p, c->yaw, 0.85f, 0.78f, 2.3f), cr, cu, 0.25f, 1, 0.55f, 0.05f, 0.9f); }
+    if (left || haz) { glow(car_point(c->p, c->yaw, -0.85f, 0.78f, -2.3f), cr, cu, 0.25f, 1, 0.55f, 0.05f, 0.9f); glow(car_point(c->p, c->yaw, -0.85f, 0.78f, 2.3f), cr, cu, 0.25f, 1, 0.55f, 0.05f, 0.9f); }
+  }
   if (G.pc.lights) {   /* blue lights, also visible by day */
     float ph = fmodf(G.pc.flash * 1.6f, 1.0f), fl = fmodf(G.pc.flash * 12.0f, 1.0f);
     int on_l = ph < 0.5f && fl < 0.55f, on_r = ph >= 0.5f && fl < 0.55f;
@@ -164,6 +172,33 @@ void env_draw_lights(M4 view) {
 }
 
 static float h01(int i, int k) { uint32_t h = (uint32_t)i * 2654435761u + (uint32_t)k * 40503u; h ^= h >> 15; h *= 2246822519u; h ^= h >> 13; return (h & 0xFFFF) / 65536.0f; }
+
+/* smoke from damaged cars: grey puffs rising from the bonnet (normal blending) */
+void env_draw_smoke(M4 view) {
+  int i, k;
+  V3 cr = v3(view.m[0], view.m[4], view.m[8]), cu = v3(view.m[1], view.m[5], view.m[9]);
+  float a = env_ambient();
+  nev = 0;
+  for (i = -1; i < MAX_CARS; i++) {
+    V3 p; float yaw, dmg;
+    if (i < 0) { p = G.pc.p; yaw = G.pc.yaw; dmg = G.pc.damage; } else { if (!G.cars[i].active) continue; p = G.cars[i].p; yaw = G.cars[i].yaw; dmg = G.cars[i].damage; }
+    if (dmg < 0.5f) continue;
+    for (k = 0; k < 6; k++) {
+      float t = fmodf(G.time * 0.7f + k / 6.0f + i * 0.13f, 1.0f);
+      V3 c = car_point(p, yaw, sinf(k * 2.1f + G.time) * 0.3f, 1.0f + t * 2.5f, -1.8f);
+      float g = (dmg > 0.8f ? 0.25f : 0.55f) * a;
+      glow(c, cr, cu, 0.4f + t * 0.9f, g, g, g, (1 - t) * 0.5f);
+    }
+  }
+  if (!nev) return;
+  glMatrixMode(GL_MODELVIEW); glLoadMatrixf(view.m);
+  glDisable(GL_CULL_FACE); glDepthMask(GL_FALSE);
+  glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+  glVertexPointer(3, GL_FLOAT, sizeof(EV), &ev[0].x);
+  glColorPointer(4, GL_UNSIGNED_BYTE, sizeof(EV), &ev[0].r);
+  glDrawArrays(GL_TRIANGLES, 0, nev);
+  glDisable(GL_BLEND); glDepthMask(GL_TRUE); glEnable(GL_CULL_FACE);
+}
 
 void env_draw_precip(M4 view) {
   if (precip < 0.03f || in_station(G.eye.x, G.eye.z)) return;   /* dry indoors */

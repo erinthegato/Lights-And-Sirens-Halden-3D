@@ -100,6 +100,9 @@ static void nb_options(void) {
   } else {
     ADD(OPT_ID); ADD(OPT_ASK); ADD(OPT_BREATH); ADD(OPT_FINE); ADD(OPT_ORDER_OUT); ADD(OPT_WARN);
   }
+  if (G.ticket.active && G.ticket.state == 0) {   /* a printed forelegg waiting for a signature */
+    nb->nopt = 0; ADD(OPT_HANDOVER); ADD(OPT_TEAR);
+  }
   ADD(OPT_CLOSE);
 #undef ADD
   if (nb->sel >= nb->nopt) nb->sel = nb->nopt - 1;
@@ -247,8 +250,20 @@ static void nb_do(int opt) {
     for (k = 0; k < CH_COUNT; k++) if ((p->evid >> k & 1) && CHARGES[k].forelegg) ch |= 1 << k;
     if (nb->kind == 1 && p->known && (p->licence == LIC_SUSPENDED || p->licence == LIC_NONE)) { p->evid |= 1 << CH_NOLICENCE; ch |= 1 << CH_NOLICENCE; }
     if (!ch) { nb_note("Nothing you can fine for"); break; }
-    if (forelegg_issue(pi, ch)) nb_note("Forelegg accepted and signed");
-    else nb_note("Forelegg refused: goes to court");
+    G.ticket.active = 1; G.ticket.person = pi; G.ticket.charges = ch; G.ticket.fine = forelegg_amount(pi, ch);
+    G.ticket.state = 0; G.ticket.t = 0;
+    nb_note("Printing forelegg: %d kr", G.ticket.fine);
+    break;
+  }
+  case OPT_HANDOVER: {
+    if (!G.ticket.active || G.ticket.t < 1.5f) break;
+    if (forelegg_issue(G.ticket.person, G.ticket.charges)) { G.ticket.state = 1; nb_note("Signed. Forelegg accepted."); voice_play(C_THANKS, G.pl.p.x, G.pl.p.z); }
+    else { G.ticket.state = 2; nb_note("Refused to sign: goes to court"); voice_play(C_ANGRY, G.pl.p.x, G.pl.p.z); }
+    G.ticket.t = 1.5f;
+    break;
+  }
+  case OPT_TEAR: {
+    G.ticket.active = 0; nb_note("Forelegg torn up");
     break;
   }
   case OPT_ARREST: {
@@ -302,7 +317,8 @@ static void nb_do(int opt) {
 static const char *OPT_TEXT[OPT_COUNT] = {"Ask for ID", "Search", "Breath test", "Write forelegg (fine)", "Warn and let go",
   "Arrest", "Order out of the car", "Let them go", "Run plate", "Escort", "Close notebook", "Ask questions...",
   "Where are you going?", "Where are you coming from?", "Anything illegal on you?", "Have you been drinking?",
-  "Did you see what happened?", "< Back", "Take a statement", "Take them home", "Save the shift"};
+  "Did you see what happened?", "< Back", "Take a statement", "Take them home", "Save the shift",
+  "Hand over to sign", "Tear it up"};
 
 void notebook_input(const Input *in) {
   Notebook *nb = &G.nb;
@@ -728,6 +744,8 @@ void ui_draw_world_screens(M4 view) {
   cv_text(10, 8, 1, G.pc.speed < -0.2f ? 0xE8B040FF : 0x3A4A5AFF, "R");
   cv_text(22, 8, 1, G.pc.speed >= -0.2f ? 0x58C878FF : 0x3A4A5AFF, "D");
   if (G.pl.custody >= 0) cv_text(10, 74, 1, 0xE8B040FF, "REAR DOOR LOCK");
+  if (G.pc.damage > 0.3f) cv_text(150, 8, 1, G.pc.damage > 0.7f ? 0xE04848FF : 0xE8B040FF, "ENGINE");
+  if (G.pc.repair_t > 0) cv_text(110, 74, 1, 0x58C878FF, "REPAIRING");
   if (G.pc.lights) cv_rect(214, 8, 16, 8, ((int)(G.time * 6) & 1) ? 0x4FA2FFFF : 0x1B3A6BFF);
   M4 sp = panel_matrix(m4_mul(car, m4_trans(-0.37f, 1.055f, -0.718f)), 0.26f, 0.0975f, 240, 90);
   ui_flush(sp);
@@ -824,8 +842,33 @@ void ui_draw_viewmodel(void) {
     touch_map_set(&tm_nb, G.proj, pg, 200, 260);
   } else tm_nb.valid = 0;
 
+  /* forelegg printer: the slip comes out, then gets signed (or stamped refused) */
+  if (G.ticket.active && !pl->in_car) {
+    Person *tp = &PERS[G.ticket.person];
+    float pr = clampf(G.ticket.t / 1.5f, 0, 1);
+    M4 m = m4_mul(m4_trans(-0.13f, -0.1f, -0.25f), m4_mul(m4_roty(0.3f), m4_rotx(-0.15f)));
+    draw_held(&M_PRINTER, m);
+    draw_held(&M_HANDS, m4_mul(m, m4_trans(0, -0.06f, 0.02f)));
+    cv_begin();
+    float ch = 190 * pr;   /* how much paper is out */
+    cv_rect(0, 190 - ch, 100, ch, 0xF7F5EEFF);
+    if (pr > 0.3f) {
+      float y0 = 190 - ch + 4; int k, n = 0;
+      cv_text(4, y0, 1, 0x1B3A6BFF, "POLITIET"); cv_text(4, y0 + 10, 1, INK, "FORELEGG");
+      cv_rect(4, y0 + 20, 92, 1, INK);
+      cv_text(4, y0 + 24, 1, INK, tp->last); cv_text(4, y0 + 34, 1, INK, tp->first);
+      for (k = 0; k < CH_COUNT && n < 3; k++) if (G.ticket.charges >> k & 1) { char t2[20]; snprintf(t2, sizeof t2, "%.16s", CHARGES[k].name); cv_text(4, y0 + 48 + n * 10, 1, INK, t2); n++; }
+      snprintf(t, sizeof t, "KR %d", G.ticket.fine); cv_text(4, y0 + 84, 2, INK, t);
+      cv_text(4, y0 + 110, 1, 0x7F93A6FF, "Signature:"); cv_rect(4, y0 + 132, 92, 1, INK);
+      if (G.ticket.state == 1) for (k = 0; k < 9; k++) cv_rect(8 + k * 8, y0 + 124 + ((k * 5) % 7), 9, 2, 0x1F3A8AFF);   /* scribble */
+      if (G.ticket.state == 2) { cv_rect(10, y0 + 116, 80, 18, 0xC02020C0); cv_text(16, y0 + 121, 1, 0xFFFFFFFF, "REFUSED"); }
+    }
+    M4 slip = panel_matrix(m4_mul(m, m4_trans(0, 0.05f + 0.063f * pr, 0.001f)), 0.07f, 0.133f, 100, 190);
+    ui_flush(slip);
+  }
+
   /* ID card or driving licence, held in the left hand */
-  if (G.card_t > 0 && G.card_person >= 0 && !pl->in_car) {
+  if (G.card_t > 0 && G.card_person >= 0 && !pl->in_car && !G.ticket.active) {
     Person *p = &PERS[G.card_person];
     int drv = G.nb.open && G.nb.kind == 1;
     float slide = clampf(G.card_t, 0, 0.4f) / 0.4f;
@@ -900,6 +943,22 @@ void ui_draw_overlay(void) {
     char t[64];
     snprintf(t, sizeof t, "Standing %d   Arrests %d   Convictions %d", G.reputation, G.arrests, G.convictions);
     cv_text(40, 510, 2, 0x7F93A6FF, t);
+    /* settings */
+    static const char *NAMES[SET_COUNT] = {"Invert look", "Look speed", "Swipe sensitivity", "Volume", "Voice volume", "Quality", "Rear touchpad"};
+    static const char *Q[4] = {"Auto", "Low", "Medium", "High"};
+    int vals[SET_COUNT] = {G.set.invert, G.set.look, G.set.gesture, G.set.volume, G.set.voice, G.set.quality, G.set.rear};
+    cv_rect(560, 60, 370, 30 + SET_COUNT * 30, 0x0E1620E0);
+    cv_text(576, 70, 2, 0xE8B040FF, "SETTINGS");
+    for (i = 0; i < SET_COUNT; i++) {
+      float y = 100 + i * 30;
+      if (i == G.set_sel) cv_rect(566, y - 6, 358, 28, 0x2F6FB0FF);
+      cv_text(576, y, 2, 0xFFFFFFFF, NAMES[i]);
+      if (i == SET_INVERT || i == SET_REAR) snprintf(t, sizeof t, "%s", vals[i] ? "On" : "Off");
+      else if (i == SET_QUALITY) snprintf(t, sizeof t, "%s", Q[vals[i] & 3]);
+      else snprintf(t, sizeof t, "< %d >", vals[i]);
+      cv_text(910 - cv_text_w(2, t), y, 2, 0xD8E4EEFF, t);
+    }
+    cv_text(576, 112 + SET_COUNT * 30, 1, 0x7F93A6FF, "D-pad: choose and change");
   } else if (!G.pl.in_car && !G.nb.open && !G.mdt_open && !(G.pl.equip == EQ_PHONE && G.pl.raise > 0.5f)) {
     int can = near_desk() || dist2d(G.pl.p.x, G.pl.p.z, LOCKER_X, LOCKER_Z) < 2.2f || exhibit_target() >= 0 || player_target_ped(2.6f) >= 0 || player_target_car(2.4f, 1) >= 0 || dist2d(G.pl.p.x, G.pl.p.z, G.pc.p.x, G.pc.p.z) < 2.8f;
     if (can) { cv_rect(476, 268, 8, 2, 0xFFFFFFC0); cv_rect(476, 274, 8, 2, 0xFFFFFFC0); cv_rect(476, 268, 2, 8, 0xFFFFFFC0); cv_rect(482, 268, 2, 8, 0xFFFFFFC0); }

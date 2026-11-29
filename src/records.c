@@ -142,8 +142,7 @@ int case_file(int person, uint16_t charges, int kind) {
 }
 
 /* forelegg: an on-the-spot fine the person can accept (case closed) or refuse (goes to court) */
-int forelegg_issue(int person, uint16_t charges) {
-  Person *p = &PERS[person];
+int forelegg_amount(int person, uint16_t charges) {
   int k, fine = 0;
   for (k = 0; k < CH_COUNT; k++) if (charges >> k & 1) fine += CHARGES[k].fine;
   if (charges & (1 << CH_SPEEDING)) {
@@ -151,6 +150,12 @@ int forelegg_issue(int person, uint16_t charges) {
     for (v = 0; v < MAX_VEH; v++) if (VEH[v].owner == person && VEH[v].clocked) { over = VEH[v].clocked - 50; break; }
     fine += over > 0 ? 2000 + over * 260 : 1500;
   }
+  return fine;
+}
+
+int forelegg_issue(int person, uint16_t charges) {
+  Person *p = &PERS[person];
+  int fine = forelegg_amount(person, charges);
   p->prior_cit++;
   int guilty = (p->truth & charges) == charges;
   if (guilty && rnd(100) < 85) {

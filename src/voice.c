@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "game.h"
+float audio_voice_volume(void);
 
 #define VRATE 22050
 typedef struct { int16_t *pcm; int n; } Clip;
@@ -63,7 +64,7 @@ void voice_mix(int16_t *out, int frames, int rate) {
         s = (c->lp - c->hp) * 1.8f;
         s = s > 0.6f ? 0.6f : (s < -0.6f ? -0.6f : s);
       }
-      s *= c->vol * 0.9f;
+      s *= c->vol * 0.9f * audio_voice_volume();
       int o = out[i * 2] + (int)(s * 26000);
       o = o > 32767 ? 32767 : (o < -32768 ? -32768 : o);
       out[i * 2] = out[i * 2 + 1] = (int16_t)o;

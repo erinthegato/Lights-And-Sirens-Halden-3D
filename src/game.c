@@ -41,6 +41,8 @@ void game_init(const char *data_dir) {
   records_load(data_dir);          /* records, cases and the saved shift (clock, weather, positions) */
   G.callout_timer = 25;
   G.mode = MODE_LOADING;
+  G.set.look = 3; G.set.gesture = 2; G.set.volume = 8; G.set.voice = 8; G.set.rear = 1;
+  settings_load(data_dir);
   G.quality = 2; G.fps = 30; G.fog_end = FOG_END; G.detail_dist = 95;
   world_update(G.pl.p.x, G.pl.p.z);
   radio_say("Dispatch: 31-14, you are on shift. Good luck.");
@@ -71,13 +73,15 @@ void game_frame(const Input *in, float dt) {
     return;
   }
   if (pressed(BTN_START) && (G.held & BTN_L) && (G.held & BTN_R)) { G.show_stats = !G.show_stats; G.pressed &= ~BTN_START; }   /* hidden stats */
-  if (pressed(BTN_START)) { G.mode = G.mode == MODE_PAUSE ? MODE_PLAY : MODE_PAUSE; if (G.mode == MODE_PAUSE) records_save(G.data_dir); }
-  if (G.mode == MODE_PAUSE) { audio_set_engine(0, 0); audio_set_breath(0); return; }
+  if (pressed(BTN_START)) { G.mode = G.mode == MODE_PAUSE ? MODE_PLAY : MODE_PAUSE; if (G.mode == MODE_PAUSE) records_save(G.data_dir); else settings_save(G.data_dir); }
+  if (G.mode == MODE_PAUSE) { audio_set_engine(0, 0); audio_set_breath(0); settings_input(); return; }
+  audio_set_volume(G.set.volume / 10.0f, G.set.voice / 10.0f);
   G.time += dt;
   quality_update(dt);
+  if (G.set.quality) { static const float F[3] = {130, 170, 230}, D[3] = {45, 70, 95}; G.quality = G.set.quality - 1; G.fog_end = F[G.quality]; G.detail_dist = D[G.quality]; }
   env_update(dt);
 
-  G.last_gesture = gesture_update(&G.gest, in->back_n, in->back_x, in->back_y, dt);
+  G.last_gesture = gesture_update(&G.gest, G.set.rear ? in->back_n : 0, in->back_x, in->back_y, dt);
   if (G.mdt_open) {
     mdt_input(in);
     if (G.pl.in_car) {
@@ -99,6 +103,7 @@ void game_frame(const Input *in, float dt) {
   if (G.radio_t > 0) G.radio_t -= dt;
   if (G.rmenu_open && G.radio_t < 0.5f) G.radio_t = 0.5f;
   if (G.card_t > 0) G.card_t -= dt;
+  if (G.ticket.active) { G.ticket.t += dt; if (G.ticket.state && G.ticket.t > 4.0f) { G.ticket.active = 0; if (G.nb.open) G.nb.sel = 0; } if (!G.nb.open && G.ticket.state == 0) G.ticket.active = 0; }
   if (G.status_t > 0) G.status_t -= dt;
   if (G.cam_shake > 0) G.cam_shake = fmaxf(0, G.cam_shake - dt * 1.5f);
   if (G.check_person >= 0 && (G.check_t -= dt) <= 0) name_check_answer();
@@ -205,6 +210,7 @@ void game_render(void) {
   env_draw_darken();                 /* night: darken everything drawn so far */
   if (env_ambient() < 0.62f) world_draw_night(G.view, eye, yaw, G.hfov);   /* lit windows */
   env_draw_lights(G.view);           /* then add lamps, headlights and blue lights */
+  env_draw_smoke(G.view);
   env_draw_precip(G.view);
   ui_pass = 1;                       /* screens are lit from inside: drawn after the darkening */
   if (screens) ui_draw_world_screens(G.view);
@@ -214,4 +220,29 @@ void game_render(void) {
   glDepthRange(0.0, 1.0);
   glDisable(GL_FOG);
   ui_draw_overlay();
+}
+
+/* ---------- settings (pause menu) ---------- */
+void settings_load(const char *dir) {
+  char path[200]; FILE *f; Settings st;
+  snprintf(path, sizeof path, "%s/settings.dat", dir);
+  if (!(f = fopen(path, "rb"))) return;
+  if (fread(&st, sizeof st, 1, f) == 1 && st.look >= 1 && st.look <= 5) G.set = st;
+  fclose(f);
+}
+void settings_save(const char *dir) {
+  char path[200]; FILE *f;
+  snprintf(path, sizeof path, "%s/settings.dat", dir);
+  if (!(f = fopen(path, "wb"))) return;
+  fwrite(&G.set, sizeof G.set, 1, f);
+  fclose(f);
+}
+void settings_input(void) {
+  int *v[SET_COUNT] = {&G.set.invert, &G.set.look, &G.set.gesture, &G.set.volume, &G.set.voice, &G.set.quality, &G.set.rear};
+  static const int lo[SET_COUNT] = {0, 1, 1, 0, 0, 0, 0}, hi[SET_COUNT] = {1, 5, 3, 10, 10, 3, 1};
+  if (pressed(BTN_UP)) G.set_sel = (G.set_sel + SET_COUNT - 1) % SET_COUNT;
+  if (pressed(BTN_DOWN)) G.set_sel = (G.set_sel + 1) % SET_COUNT;
+  int k = G.set_sel;
+  if (pressed(BTN_RIGHT) || pressed(BTN_CROSS)) *v[k] = *v[k] >= hi[k] ? (pressed(BTN_CROSS) ? lo[k] : hi[k]) : *v[k] + 1;
+  if (pressed(BTN_LEFT)) *v[k] = *v[k] <= lo[k] ? lo[k] : *v[k] - 1;
 }

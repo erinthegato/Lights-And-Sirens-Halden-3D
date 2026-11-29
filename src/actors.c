@@ -346,13 +346,17 @@ static void car_drive(Car *c, int idx, float dt, float speed_mul) {
     else if (k == -1) { ox = G.pc.p.x; oz = G.pc.p.z; }
     else if (k < MAX_CARS) { if (k == idx || !G.cars[k].active) continue; ox = G.cars[k].p.x; oz = G.cars[k].p.z; }
     else { const Ped *q = &G.peds[k - MAX_CARS]; if (!q->active) continue; ox = q->p.x; oz = q->p.z; w = 1.4f; }
+    int still = (k == -1 && fabsf(G.pc.speed) < 0.5f) || (k >= 0 && k < MAX_CARS && (G.cars[k].state == CS_PARKED || G.cars[k].state == CS_STOPPED));
     float ax = ox - c->p.x, az = oz - c->p.z, along = ax * fx + az * fz, lat = fabsf(ax * rx + az * rz);
     if (along > 0 && along < 16 && lat < w) {
       if (speed_mul > 1.0f && along > 4.5f) dodge = 1;   /* running from the police: go round it */
+      else if ((still && along > 4.0f) || (c->stuck_t > 4 && along > 1.2f)) { dodge = 1; ts = fminf(ts, c->stuck_t > 4 ? 2.5f : 5.0f); }   /* pass a parked car (or anything blocking for long) */
       else ts = fminf(ts, fmaxf(0, (along - 6.5f) * 1.2f));
     }
   }
   if (dodge) c->yaw += 1.1f * dt;                            /* swerve into the other lane */
+  if (ts < 0.3f && !wait) c->stuck_t += dt; else if (c->speed > 2) c->stuck_t = 0;
+  if (c->yield_t > 0) { ts = fminf(ts, 1.5f); c->yaw -= 0.5f * dt * (c->speed > 1); }   /* make way for the siren */
   if (c->flat) { ts = fminf(ts, 4.0f); c->yaw += sinf(G.time * 9 + idx) * 0.5f * dt; }
   c->speed = approach(c->speed, ts, (ts > c->speed ? 2.6f : 8.0f) * dt);
   c->p.x += fx * c->speed * dt; c->p.z += fz * c->speed * dt;
@@ -471,6 +475,11 @@ static void car_update(Car *c, int idx, float dt) {
   float pdist = dist2d(c->p.x, c->p.z, G.pc.p.x, G.pc.p.z);
   switch (c->state) {
   case CS_DRIVE: {
+    if (c->yield_t > 0) c->yield_t -= dt;
+    if (!c->kind && G.pc.siren && G.pl.in_car && c->yield_t <= 0) {   /* siren coming up behind: pull aside */
+      float ax = G.pc.p.x - c->p.x, az = G.pc.p.z - c->p.z, along = ax * fx + az * fz;
+      if (along < -3 && along > -40 && fabsf(ax * -fz + az * fx) < 4 && G.pc.speed > 5) c->yield_t = 3.5f;
+    }
     car_drive(c, idx, dt, c->kind == SV_BACKUP && c->svc_state == SVS_DRIVING ? 1.3f : 1.0f);
     if (c->kind) {
       if (c->svc_state == SVS_DRIVING && dist2d(c->p.x, c->p.z, c->dest_x, c->dest_z) < 30) {

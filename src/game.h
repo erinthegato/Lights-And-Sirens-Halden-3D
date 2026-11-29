@@ -92,7 +92,7 @@ M4 panel_matrix(M4 base, float w, float h, float cw, float ch);
 typedef struct { Model part[5]; } PedParts;   /* body, left leg, right leg, left arm, right arm */
 extern PedParts PED_PARTS[PED_VARIANTS], OFFICER_PARTS;
 extern Model M_PED[PED_VARIANTS], M_CAR[CAR_COLORS], M_POLICE, M_POD_ON, M_POD_OFF;
-extern Model M_CROWBAR, M_EVMARKER, M_BAG, M_SPIKES, M_FORTRESS, M_OFFICER, M_VAN, M_TOW, M_COCKPIT, M_WHEEL, M_LAPTOP, M_RADAR, M_RADIO, M_PHONE, M_NOTEBOOK, M_IDCARD, M_MARKER, M_HANDS;
+extern Model M_PRINTER, M_CROWBAR, M_EVMARKER, M_BAG, M_SPIKES, M_FORTRESS, M_OFFICER, M_VAN, M_TOW, M_COCKPIT, M_WHEEL, M_LAPTOP, M_RADAR, M_RADIO, M_PHONE, M_NOTEBOOK, M_IDCARD, M_MARKER, M_HANDS;
 void models_init(void);
 
 /* ---------------- people, vehicles, reports and court (records.c) ---------------- */
@@ -144,6 +144,7 @@ const char *person_name(int p);
 int case_file(int person, uint16_t charges, int kind);
 void court_update(float now);      /* gives verdicts when hearings come up; tells the radio */
 int forelegg_issue(int person, uint16_t charges);   /* returns 1 if accepted on the spot */
+int forelegg_amount(int person, uint16_t charges);
 void records_save(const char *dir);
 void records_load(const char *dir);
 const char *licence_text(int l);
@@ -169,6 +170,7 @@ typedef struct {
   int kind, svc_state, lights;        /* kind: 0 traffic, 1 backup, 2 prisoner van, 3 tow truck */
   float dest_x, dest_z, svc_t;
   int flat; float spin_t, wait_t;     /* tyres shredded by a spike strip; PIT spin; time waiting at a junction */
+  float yield_t, damage, stuck_t;     /* pulling aside for a siren; crash damage 0..1; time stuck behind something */
 } Car;
 typedef struct { int active; float x, z, yaw, t; } Spike;
 enum { SV_NONE, SV_BACKUP, SV_VAN, SV_TOW };
@@ -205,6 +207,10 @@ void audio_set_breath(float amount);
 void audio_chirp(void);
 void audio_horn(int on);
 void audio_set_rain(float amount);
+void audio_set_volume(float master, float voice);
+void settings_load(const char *dir);
+void settings_save(const char *dir);
+void settings_input(void);
 
 /* ---------------- voice lines (voice.c) ---------------- */
 enum { V_NEWCALL, V_ENROUTE, V_NAMECHECK, V_WANTED, V_NOWARRANT, V_BACKUP, V_TRANSPORT, V_TOW, V_PURSUIT, V_FOOT,
@@ -230,6 +236,7 @@ void env_sky(float *rgb);
 void env_draw_darken(void);
 void env_draw_lights(M4 view);
 void env_draw_precip(M4 view);
+void env_draw_smoke(M4 view);
 extern int ui_pass;   /* 0 = draw the models of screens/items, 1 = draw what is on the screens */
 
 /* ---------------- game state ---------------- */
@@ -237,7 +244,7 @@ enum { MODE_LOADING, MODE_PLAY, MODE_PAUSE };
 enum { EQ_HANDS, EQ_RADAR, EQ_PHONE, EQ_COUNT };
 enum { OPT_ID, OPT_SEARCH, OPT_BREATH, OPT_FINE, OPT_WARN, OPT_ARREST, OPT_ORDER_OUT,
        OPT_RELEASE, OPT_PLATE, OPT_ESCORT, OPT_CLOSE, OPT_ASK, OPT_Q_GOING, OPT_Q_FROM, OPT_Q_ILLEGAL,
-       OPT_Q_DRINK, OPT_Q_SAW, OPT_BACK, OPT_STATEMENT, OPT_RESOLVE, OPT_SAVE, OPT_COUNT };
+       OPT_Q_DRINK, OPT_Q_SAW, OPT_BACK, OPT_STATEMENT, OPT_RESOLVE, OPT_SAVE, OPT_HANDOVER, OPT_TEAR, OPT_COUNT };
 enum { MDT_HOME, MDT_PERSONS, MDT_VEHICLES, MDT_REPORTS, MDT_COURT, MDT_BOOKING, MDT_PAGES };
 enum { CO_NONE, CO_SHOPLIFT, CO_ASSAULT, CO_SUSPICIOUS, CO_SPEEDER, CO_STOLEN, CO_DUI,
        CO_BURGLARY, CO_DOMESTIC, CO_ACCIDENT, CO_MISSING, CO_TYPES };
@@ -250,7 +257,7 @@ typedef struct {
   int escort, custody;                    /* ped being walked in cuffs / person on the back seat */
   float radar_t; int radar_kmh;
 } Player;
-typedef struct { V3 p; float yaw, speed, steer; int lights, siren, tone; int veh; float flash; } Patrol;
+typedef struct { V3 p; float yaw, speed, steer; int lights, siren, tone; int veh; float flash, damage, repair_t; } Patrol;
 typedef struct {
   int open, kind, target, mode;           /* kind 0 = pedestrian, 1 = driver, 2 = shift report; mode 1 = questions */
   int nopt, opt[OPT_COUNT], sel;
@@ -260,12 +267,16 @@ typedef struct { int state, type, ped, car, ped2, car2; float x, z, t; char text
 typedef struct { int active, type, person; float x, z, yaw; } Exhibit;   /* evidence lying at a scene */
 #define MAX_EXHIBITS 6
 
+typedef struct { int invert, look, gesture, volume, voice, quality, rear; } Settings;   /* pause menu */
+enum { SET_INVERT, SET_LOOK, SET_GESTURE, SET_VOLUME, SET_VOICE, SET_QUALITY, SET_REAR, SET_COUNT };
+
 typedef struct {
   int mode; float time; float dt;
   Player pl; Patrol pc;
   Ped peds[MAX_PEDS]; Car cars[MAX_CARS];
   Notebook nb; Callout co; Spike spike;
   Exhibit ex[MAX_EXHIBITS]; int lab_person; float lab_t;
+  struct { int active, person, fine, state; uint16_t charges; float t; } ticket;   /* state 0 printing/ready, 1 signed, 2 refused */
   Gesture gest; int last_gesture; float gesture_t;
   int mdt_open, mdt_page, mdt_sel, mdt_scroll; uint16_t book_sel; int book_cursor;
   char radio[4][80]; float radio_t;
@@ -277,6 +288,7 @@ typedef struct {
   float callout_timer;
   unsigned held, pressed;
   float cam_shake;
+  Settings set; int set_sel;
   int show_stats, quality; float fps, slow_t, fast_t;
   float fog_end, detail_dist;             /* lowered automatically if the Vita can't keep up */
   M4 proj, view; V3 eye; float cam_yaw, hfov;

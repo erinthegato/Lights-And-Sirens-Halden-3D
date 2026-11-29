@@ -109,9 +109,9 @@ static void radar_aim(float dt) {
 
 static void on_foot(const Input *in, float dt, int gest) {
   Player *pl = &G.pl;
-  float aim = (in->buttons & BTN_L) ? 0.45f : 1.0f;
+  float aim = ((in->buttons & BTN_L) ? 0.45f : 1.0f) * (0.4f + 0.2f * G.set.look);
   pl->yaw = wrapa(pl->yaw - in->rx * 2.7f * aim * dt);
-  pl->pitch = clampf(pl->pitch - in->ry * 2.0f * aim * dt, -1.3f, 1.3f);
+  pl->pitch = clampf(pl->pitch - in->ry * (G.set.invert ? -2.0f : 2.0f) * aim * dt, -1.3f, 1.3f);
 
   if (gest == G_TAP) pl->sprint = !pl->sprint && pl->stamina > 0.15f;
   if (gest == G_SWIPE_R || pressed(BTN_RIGHT)) pl->equip = (pl->equip + 1) % EQ_COUNT;
@@ -226,11 +226,11 @@ static void in_car(const Input *in, float dt, int gest) {
   else if (brk) pc->speed = approach(pc->speed, -8.0f, 3.5f * dt);
   if (thr) {
     if (pc->speed < -0.5f) pc->speed += 10.0f * dt;
-    else pc->speed += 5.2f * (1.0f - pc->speed / 55.0f) * dt;
+    else pc->speed += 5.2f * (1.0f - pc->damage * 0.45f) * (1.0f - pc->speed / (55.0f * (1.0f - pc->damage * 0.5f))) * dt;
   }
   pc->speed -= pc->speed * (0.05f + fabsf(pc->speed) * 0.0012f) * dt;   /* rolling and air drag */
   if (!thr && !brk && fabsf(pc->speed) < 0.3f) pc->speed = 0;
-  pc->steer = approach(pc->steer, in->lx, dt * 3.5f);
+  pc->steer = approach(pc->steer, clampf(in->lx + (pc->damage > 0.6f ? 0.08f : 0), -1, 1), dt * 3.5f);   /* a bent car pulls to one side */
   float ang = pc->steer * 0.55f / (1.0f + fabsf(pc->speed) * 0.05f);
   pc->yaw = wrapa(pc->yaw - pc->speed * tanf(ang) / 2.7f * dt);
   float fx = fwdx(pc->yaw), fz = fwdz(pc->yaw);
@@ -251,6 +251,7 @@ static void in_car(const Input *in, float dt, int gest) {
       float cfx = fwdx(c->yaw), cfz = fwdz(c->yaw), along = dx * cfx + dz * cfz, lat = fabsf(dx * -cfz + dz * cfx);
       if (c->state == CS_FLEE && along < 0.3f && lat > 0.6f && pc->speed > 6 && fabsf(wrapa(pc->yaw - c->yaw)) < 0.8f) car_pit(k);
       pc->p.x = c->p.x + dx / d * 2.6f; pc->p.z = c->p.z + dz / d * 2.6f; hit = 1;
+      if (fabsf(pc->speed) > 4) c->damage = fminf(1, c->damage + fabsf(pc->speed) * 0.03f);
     }
   }
   for (k = 0; k < MAX_PEDS; k++) {
@@ -269,7 +270,16 @@ static void in_car(const Input *in, float dt, int gest) {
       break;
     }
   }
-  if (hit && fabsf(pc->speed) > 3) { G.cam_shake = fminf(0.6f, fabsf(pc->speed) * 0.03f); pc->speed *= 0.45f; }
+  if (hit && fabsf(pc->speed) > 3) {
+    G.cam_shake = fminf(0.6f, fabsf(pc->speed) * 0.03f);
+    pc->damage = fminf(1, pc->damage + fabsf(pc->speed) * 0.012f);
+    pc->speed *= 0.45f;
+  }
+  /* the station's garage fixes the car if you stop in the bay for a few seconds */
+  if (pc->damage > 0 && fabsf(pc->speed) < 0.5f && dist2d(pc->p.x, pc->p.z, STATION_X, STATION_Z) < 5) {
+    pc->repair_t += dt;
+    if (pc->repair_t > 4) { pc->damage = 0; pc->repair_t = 0; radio_say("Garage: 31-14 is fixed. Drive carefully."); }
+  } else pc->repair_t = 0;
 
   if (pressed(BTN_SELECT)) { G.mdt_open = 1; if (G.mdt_page == MDT_BOOKING && pl->custody < 0) G.mdt_page = MDT_HOME; }
   if (pressed(BTN_DOWN)) radio_menu_open();

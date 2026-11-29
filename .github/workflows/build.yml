@@ -1,0 +1,124 @@
+name: Build Vita + tests
+
+on:
+  push:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: publish a release with this version tag (e.g. v0.2); empty for a plain build
+        default: ""
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # the version this build would be released as: the latest release plus one (v0.1 -> v0.2),
+  # or the one typed in Run workflow; the Vita app version follows it: v0.2 -> 00.02
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      app: ${{ steps.v.outputs.app }}
+    steps:
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WANT: ${{ inputs.release }}
+        run: |
+          last=$(gh api repos/${{ github.repository }}/releases/latest -q .tag_name 2>/dev/null) || last=
+          echo "$last" | grep -qE '^v[0-9]+(\.[0-9]+)?$' || last=
+          if [ -n "$WANT" ]; then tag="$WANT"; elif [ -z "$last" ]; then tag=v0.1; else
+            maj=$(echo "${last#v}" | cut -d. -f1); min=$(echo "${last#v}" | cut -d. -f2)
+            tag="v$maj.$((min + 1))"
+          fi
+          maj=$(echo "${tag#v}" | cut -d. -f1); min=$(echo "${tag#v}" | cut -d. -f2)
+          app=$(printf "%02d.%02d" "$maj" "${min:-0}")
+          echo "last release $last, this build $tag (app $app)"
+          echo "tag=$tag" >> $GITHUB_OUTPUT; echo "app=$app" >> $GITHUB_OUTPUT
+
+  vita:
+    needs: version
+    runs-on: ubuntu-latest
+    container: vitasdk/vitasdk:latest
+    steps:
+      - name: Tools
+        run: (apk add --no-cache git cmake make bash python3 2>/dev/null || (apt-get update && apt-get install -y git cmake make python3)) || true
+      - uses: actions/checkout@v5
+      - name: vitaGL and friends (if the image lacks them)
+        run: |
+          need=""
+          [ -f $VITASDK/arm-vita-eabi/lib/libvitaGL.a ] || need="$need vitaGL"
+          [ -f $VITASDK/arm-vita-eabi/lib/libvitashark.a ] || need="$need vitaShaRK"
+          [ -f $VITASDK/arm-vita-eabi/lib/libSceShaccCgExt.a ] || need="$need SceShaccCgExt"
+          [ -f $VITASDK/arm-vita-eabi/lib/libmathneon.a ] || need="$need libmathneon"
+          if [ -n "$need" ]; then
+            git clone --depth 1 https://github.com/vitasdk/vdpm /tmp/vdpm && cd /tmp/vdpm && ./vdpm $need
+          fi
+      - name: Build VPK
+        run: |
+          cmake -S vita -B build-vita -DCMAKE_BUILD_TYPE=Release -DLASH_APP_VER=${{ needs.version.outputs.app }}
+          cmake --build build-vita -j4
+          ls -la build-vita/*.vpk
+      - uses: actions/upload-artifact@v6
+        with:
+          name: LASH3D-Vita
+          path: build-vita/LASH3D.vpk
+          compression-level: 0
+
+  # the same game code on Linux, run headless with software OpenGL: a scripted shift with
+  # checks (gestures, arrests, booking, court, traffic stops, streaming) and screenshots
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Packages
+        run: sudo apt-get update && sudo apt-get install -y libosmesa6-dev libsdl2-dev libgl-dev
+      - name: PC build (compile check)
+        run: make pc
+      - name: Headless shift
+        run: make test
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: test-screenshots
+          path: shots
+
+  release:
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.release != '') && needs.vita.result == 'success' && needs.test.result == 'success' }}
+    needs: [version, vita, test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last=$(gh api repos/${{ github.repository }}/releases/latest -q .tag_name 2>/dev/null) || last=
+          {
+            echo "## Lights And Sirens Halden 3D ${{ needs.version.outputs.tag }}"; echo
+            echo "### Changes"
+            if [ -n "$last" ] && git rev-parse -q --verify "refs/tags/$last" >/dev/null; then
+              git log --no-merges --format='- %s' "$last..HEAD"
+            else
+              git log --no-merges --format='- %s' -1
+            fi
+            echo; echo "### Install"
+            echo "Copy LASH3D.vpk to the Vita and install it with VitaShell. Saves go to ux0:data/LASH3D/."
+          } > notes.md
+      - uses: actions/download-artifact@v6
+        with:
+          name: LASH3D-Vita
+          path: out
+      - uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ needs.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: LASH 3D ${{ needs.version.outputs.tag }}
+          body_path: notes.md
+          make_latest: true
+          files: out/LASH3D.vpk

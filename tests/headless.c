@@ -1,0 +1,242 @@
+/* Headless test: runs the real game code with OSMesa (software OpenGL, no window), plays a scripted
+   shift with fake buttons and rear-touch gestures, checks the results and saves screenshots.
+   Usage: lash_test <screenshot dir>     exit code 0 = every check passed */
+#include <GL/osmesa.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+#include "../src/game.h"
+#include "../src/glinc.h"
+
+static unsigned char fb[SCREEN_W * SCREEN_H * 4];
+static const char *shots = ".";
+static int fails;
+static Input in;
+
+#define CHECK(c, ...) do { if (c) { printf("ok   "); } else { printf("FAIL "); fails++; } printf(__VA_ARGS__); printf("\n"); } while (0)
+
+static void shot(const char *name) {
+  char path[256];
+  int y;
+  game_render();
+  glFinish();
+  snprintf(path, sizeof path, "%s/%s.ppm", shots, name);
+  FILE *f = fopen(path, "wb");
+  if (!f) return;
+  fprintf(f, "P6 %d %d 255\n", SCREEN_W, SCREEN_H);
+  for (y = SCREEN_H - 1; y >= 0; y--) {
+    int x;
+    for (x = 0; x < SCREEN_W; x++) fwrite(&fb[(y * SCREEN_W + x) * 4], 1, 3, f);
+  }
+  fclose(f);
+}
+
+static void frames(int n) { int i; for (i = 0; i < n; i++) { game_frame(&in, 1.0f / 30); } }
+static void press(unsigned b) { in.buttons |= b; frames(1); in.buttons &= ~b; frames(1); }
+static void back_tap(int fingers) {
+  int i;
+  in.back_n = fingers;
+  for (i = 0; i < fingers; i++) { in.back_x[i] = 0.5f + i * 0.1f; in.back_y[i] = 0.5f; }
+  frames(3); in.back_n = 0; frames(1);
+}
+static void back_swipe(float x0, float y0, float x1, float y1) {
+  int i;
+  in.back_n = 1;
+  for (i = 0; i <= 7; i++) { in.back_x[0] = x0 + (x1 - x0) * i / 7; in.back_y[0] = y0 + (y1 - y0) * i / 7; frames(1); }
+  in.back_n = 0; frames(1);
+}
+static void front_tap(float x, float y) { in.front_n = 1; in.front_x[0] = x; in.front_y[0] = y; frames(1); in.front_n = 0; frames(1); }
+static void face(float x, float z) { G.pl.yaw = yaw_to(x - G.pl.p.x, z - G.pl.p.z); G.pl.pitch = 0; }
+
+static void ensure_loaded(void) { world_update(G.pl.p.x, G.pl.p.z); world_flush(); frames(2); }
+static int select_opt(int opt) {
+  int i;
+  for (i = 0; i < G.nb.nopt; i++) if (G.nb.opt[i] == opt) { G.nb.sel = i; return 1; }
+  return 0;
+}
+
+int main(int argc, char **argv) {
+  if (argc > 1) shots = argv[1];
+  mkdir(shots, 0755);
+  mkdir("save_test", 0755);
+  remove("save_test/records.dat");
+  OSMesaContext ctx = OSMesaCreateContextExt(OSMESA_RGBA, 24, 0, 0, NULL);
+  if (!ctx || !OSMesaMakeCurrent(ctx, fb, GL_UNSIGNED_BYTE, SCREEN_W, SCREEN_H)) { printf("no OSMesa\n"); return 2; }
+
+  clock_t t0 = clock();
+  game_init("save_test");
+  world_flush();
+  frames(3);
+  CHECK(G.mode == MODE_PLAY, "loads into the shift (%d chunks live)", world_live());
+  CHECK(world_live() >= 49, "7x7 chunks streamed in around the player");
+  printf("     chunk build + upload time: %.0f ms, %d vertices loaded\n", (clock() - t0) * 1000.0 / CLOCKS_PER_SEC, world_verts());
+  shot("01_station");
+  face(STATION_X + 18, 0 * CHUNK + 40); G.pl.pitch = 0.12f; shot("02_station_front");
+
+  /* sprint toggle with a rear tap, walking down Storgata */
+  G.pl.p = v3(16, 0, 20); face(16, -60);
+  back_tap(1);
+  CHECK(G.pl.sprint == 1, "rear tap turns sprint on");
+  float z0 = G.pl.p.z;
+  in.ly = -1; frames(60); in.ly = 0;
+  CHECK(z0 - G.pl.p.z > 10, "sprinting covers ground (%.1f m in 2 s)", z0 - G.pl.p.z);
+  CHECK(G.pl.stamina < 1, "sprinting uses stamina (%.2f)", G.pl.stamina);
+  shot("03_street");
+  back_tap(1);
+  CHECK(G.pl.sprint == 0, "second rear tap turns sprint off");
+  back_swipe(0.5f, 0.2f, 0.5f, 0.8f);
+  CHECK(G.pl.crouch == 1, "rear swipe down crouches");
+  back_swipe(0.5f, 0.2f, 0.5f, 0.8f);
+  in.back_n = 1; in.back_x[0] = 0.3f; in.back_y[0] = 0.4f; frames(45); in.back_n = 0; frames(1);
+  CHECK(G.pl.sprint == 0 && G.pl.crouch == 0 && G.pl.equip == EQ_HANDS, "resting fingers on the rear pad do nothing");
+
+  /* items: radar gun and phone */
+  back_swipe(0.3f, 0.5f, 0.75f, 0.5f);
+  CHECK(G.pl.equip == EQ_RADAR, "rear swipe right takes the radar gun");
+  int ci = -1, tries;
+  for (tries = 0; tries < 20 && ci < 0; tries++) ci = car_spawn_near(G.pl.p.x, G.pl.p.z, 10, 150, 0);
+  CHECK(ci >= 0, "a car to clock");
+  if (ci >= 0) {
+    Car *c = &G.cars[ci];
+    c->speed = c->cruise;
+    G.pl.p = v3(c->p.x + fwdx(c->yaw) * 40 + fwdz(c->yaw) * 6, 0, c->p.z + fwdz(c->yaw) * 40 - fwdx(c->yaw) * 6);
+    in.buttons |= BTN_R;
+    int k; for (k = 0; k < 20; k++) { G.pl.yaw = yaw_to(c->p.x - G.pl.p.x, c->p.z - G.pl.p.z); G.pl.pitch = atan2f(0.8f - 1.68f, dist2d(c->p.x, c->p.z, G.pl.p.x, G.pl.p.z)); frames(1); }
+    CHECK(G.pl.radar_t > 0 && G.pl.radar_kmh > 10, "radar gun clocks a car (%d km/h)", G.pl.radar_kmh);
+    shot("04_radar");
+    in.buttons &= ~BTN_R; frames(10);
+  }
+  back_tap(2);
+  CHECK(G.pl.equip == EQ_PHONE, "two-finger rear tap brings out the phone");
+  frames(20); shot("05_phone");
+  back_tap(2);
+
+  /* stop a pedestrian: notebook, ID card, name check over the radio, search, arrest */
+  G.pl.p = v3(20, 0, -20);
+  ensure_loaded();
+  int pi = person_new(0);
+  PERS[pi].warrant = CH_BURGLARY; PERS[pi].truth = 1 << CH_WARRANT | 1 << CH_BURGLARY; PERS[pi].items = IT_TOOLS | IT_STOLEN;
+  int ped = ped_spawn_at(G.pl.p.x, G.pl.p.z - 1.6f, pi, 0);
+  G.peds[ped].will_flee = 0;
+  face(G.peds[ped].p.x, G.peds[ped].p.z); G.pl.pitch = -0.1f;
+  press(BTN_CROSS);
+  CHECK(G.nb.open && G.peds[ped].state == PS_STOPPED, "X stops the person and opens the notebook");
+  select_opt(OPT_ID); press(BTN_CROSS);
+  CHECK(PERS[pi].known && G.card_t > 0, "asking for ID hands over the ID card");
+  frames(10); shot("06_notebook_id");
+  frames(90);
+  CHECK(PERS[pi].evid & (1 << CH_WARRANT), "radio name check finds the warrant");
+  shot("07_radio");
+  select_opt(OPT_SEARCH); press(BTN_CROSS);
+  CHECK(PERS[pi].evid & (1 << CH_BURGLARY), "search finds burglary tools");
+  /* tap the notebook on the front screen: arrest */
+  int row = -1, k;
+  for (k = 0; k < G.nb.nopt; k++) if (G.nb.opt[k] == OPT_ARREST) row = k;
+  shot("08_notebook_search");
+  select_opt(OPT_ARREST); press(BTN_CROSS);
+  CHECK(G.pl.escort == ped, "arrest: suspect cuffed and escorted");
+  (void)row;
+  frames(60);
+  CHECK(G.peds[ped].state == PS_ESCORT, "suspect follows the officer");
+
+  /* walk the suspect to the car, seat them, get in */
+  G.pl.p = v3(G.pc.p.x - 1.6f, 0, G.pc.p.z); G.peds[ped].p = v3(G.pc.p.x - 2.5f, 0.15f, G.pc.p.z + 1);
+  ensure_loaded();
+  face(G.pc.p.x, G.pc.p.z);
+  press(BTN_CROSS);
+  CHECK(G.pl.custody == pi && !G.pl.in_car, "X by the car puts the prisoner in the back");
+  press(BTN_TRIANGLE);
+  CHECK(G.pl.in_car, "Triangle gets in the patrol car");
+  frames(10); shot("09_cockpit");
+  press(BTN_CIRCLE);
+  CHECK(G.pc.lights, "Circle: blue lights on");
+  back_tap(1);
+  CHECK(G.pc.siren, "rear tap in the car: siren on");
+  back_swipe(0.3f, 0.5f, 0.75f, 0.5f);
+  CHECK(G.pc.tone == 1, "rear swipe right: next siren tone (yelp)");
+  frames(8); shot("10_lights");
+  in.buttons |= BTN_R; frames(90); in.buttons &= ~BTN_R;
+  CHECK(G.pc.speed > 10, "the patrol car drives (%.0f km/h)", G.pc.speed * 3.6f);
+  shot("11_driving");
+  in.buttons |= BTN_L; frames(60); in.buttons &= ~BTN_L;
+
+  /* booking at the station bay, on the MDT */
+  G.pc.p = v3(STATION_X, 0, STATION_Z); G.pc.yaw = 0; G.pc.speed = 0; G.pc.siren = 0; G.pc.lights = 0;
+  ensure_loaded();
+  press(BTN_CROSS);
+  CHECK(G.mdt_open && G.mdt_page == MDT_BOOKING, "X at the booking bay opens booking on the MDT");
+  frames(30); shot("12_booking");
+  G.mdt_sel = CH_BURGLARY; press(BTN_CROSS);
+  G.mdt_sel = CH_WARRANT; press(BTN_CROSS);
+  G.mdt_sel = CH_ASSAULT; press(BTN_CROSS);    /* a charge with no basis: the court should drop it */
+  CHECK(G.book_sel == (1 << CH_BURGLARY | 1 << CH_WARRANT | 1 << CH_ASSAULT), "charges ticked");
+  G.mdt_sel = CH_COUNT; press(BTN_CROSS);
+  CHECK(ncases == 1 && CASES[0].status == CASE_PENDING && G.pl.custody < 0, "case filed, prisoner booked");
+  frames(10); shot("13_reports");
+  press(BTN_R); frames(10);
+  CHECK(G.mdt_page == MDT_COURT, "R flips the MDT to the court docket");
+  { int t; for (t = 0; t < 2400; t++) game_frame(&in, 0.1f); }
+  CHECK(CASES[0].status != CASE_PENDING, "court gives a verdict (status %d)", CASES[0].status);
+  int assault_k = -1;
+  for (k = 0; k < CASES[0].nch; k++) if (CASES[0].charges[k] == CH_ASSAULT) assault_k = k;
+  CHECK(assault_k >= 0 && CASES[0].outcome[assault_k] != OUT_GUILTY, "charge with no basis is not upheld");
+  frames(5); shot("14_court");
+  G.mdt_page = MDT_PERSONS; G.mdt_sel = 0; frames(5); shot("15_persons");
+  press(BTN_CIRCLE);
+  CHECK(!G.mdt_open, "Circle leans back from the MDT");
+  frames(30);
+  front_tap(0.62f, 0.5f);
+  frames(30);
+  printf("     (tapping the laptop on screen: mdt_open = %d)\n", G.mdt_open);
+  if (G.mdt_open) press(BTN_CIRCLE);
+  frames(30);
+
+  /* traffic stop and a forelegg */
+  press(BTN_TRIANGLE);
+  CHECK(!G.pl.in_car, "Triangle gets out of the car");
+  G.pl.p = v3(-20, 0, -60); ensure_loaded();
+  int c2 = car_spawn_near(G.pl.p.x, G.pl.p.z, 5, 80, 0);
+  CHECK(c2 >= 0, "traffic spawns on the roads");
+  if (c2 >= 0) {
+    Car *c = &G.cars[c2];
+    c->state = CS_STOPPED; c->speed = 0;
+    VEH[c->veh].clocked = 74;
+    PERS[c->driver].truth |= 1 << CH_SPEEDING; PERS[c->driver].evid |= 1 << CH_SPEEDING;
+    float fx = fwdx(c->yaw), fz = fwdz(c->yaw);
+    G.pl.p = v3(c->p.x + fz * 1.9f + fx * 0.6f, 0, c->p.z - fx * 1.9f + fz * 0.6f);
+    face(c->p.x + fz * 1.0f, c->p.z - fx * 1.0f); G.pl.pitch = -0.25f;
+    press(BTN_CROSS);
+    CHECK(G.nb.open && G.nb.kind == 1, "X at the driver's window starts the traffic stop");
+    select_opt(OPT_ID); press(BTN_CROSS); frames(10);
+    shot("16_traffic_stop");
+    select_opt(OPT_FINE); press(BTN_CROSS);
+    CHECK(ncases == 2, "forelegg for speeding written");
+    select_opt(OPT_WARN); press(BTN_CROSS); frames(30);
+    CHECK(c->state == CS_DRIVE, "driver drives on");
+  }
+
+  /* streaming far away: forest, fjord, church */
+  int pass;
+  for (pass = 0; pass < 3; pass++) {
+    float X[3] = {700, 300, 2 * CHUNK + 60}, Z[3] = {-700, 236, -2 * CHUNK + 4};
+    G.pl.p = v3(X[pass], 0, Z[pass]);
+    clock_t s = clock();
+    ensure_loaded();
+    printf("     streamed %d chunks in %.0f ms, %d vertices\n", world_live(), (clock() - s) * 1000.0 / CLOCKS_PER_SEC, world_verts());
+    if (pass == 1) face(G.pl.p.x + 10, G.pl.p.z + 30);
+    if (pass == 2) { face(2 * CHUNK + 30, -2 * CHUNK + 32); G.pl.pitch = 0.25f; }
+    char nm[32]; snprintf(nm, sizeof nm, "%02d_%s", 17 + pass, pass == 0 ? "forest" : pass == 1 ? "harbour" : "church");
+    frames(2); shot(nm);
+  }
+  CHECK(world_live() <= 81, "old chunks are dropped as you move (%d live)", world_live());
+
+  /* street sign close up */
+  G.pl.p = v3(8, 0, 8); ensure_loaded(); face(11, 11); G.pl.pitch = 0.45f; G.pl.p = v3(8.5f, 0, 8.5f); frames(1); shot("20_street_sign");
+
+  records_save("save_test");
+  world_shutdown();
+  printf("%s: %d failed\n", fails ? "FAILED" : "PASSED", fails);
+  return fails ? 1 : 0;
+}

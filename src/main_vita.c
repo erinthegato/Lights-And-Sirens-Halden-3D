@@ -104,7 +104,6 @@ int main(void) {
   audio_run = 0;
   pthread_join(at, NULL);
   world_shutdown();
-  vglEnd();
   sceKernelExitProcess(0);
   return 0;
 }

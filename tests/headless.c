@@ -68,6 +68,7 @@ int main(int argc, char **argv) {
   clock_t t0 = clock();
   game_init("save_test");
   CHECK(G.tut_step == 1 && G.partner_on, "first shift starts the tutorial with a partner");
+  CHECK(voice_loaded() == V_COUNT, "all %d voice clips load", voice_loaded());
   G.tut_step = 0; G.partner_on = 0;
   world_flush();
   frames(3);

@@ -139,6 +139,12 @@ void env_draw_lights(M4 view) {
     for (i = 0; i < MAX_CARS; i++) if (G.cars[i].active && G.cars[i].state != CS_PARKED) car_lights(G.cars[i].p, G.cars[i].yaw, night, cr, cu, 0);
     car_lights(G.pc.p, G.pc.yaw, night, cr, cu, G.pl.in_car);
   }
+  for (i = 0; i < MAX_CARS; i++) {   /* backup unit's blue lights */
+    Car *c = &G.cars[i];
+    if (!c->active || c->kind != SV_BACKUP || !c->lights) continue;
+    float ph = fmodf(G.time * 1.6f + i * 0.3f, 1.0f), fl = fmodf(G.time * 12.0f, 1.0f), k = 0.35f + 0.65f * night;
+    if (fl < 0.55f) glow(car_point(c->p, c->yaw, ph < 0.5f ? -0.33f : 0.33f, 1.6f, 0.02f), cr, cu, 1.3f, 0.3f, 0.55f, 1, k);
+  }
   if (G.pc.lights) {   /* blue lights, also visible by day */
     float ph = fmodf(G.pc.flash * 1.6f, 1.0f), fl = fmodf(G.pc.flash * 12.0f, 1.0f);
     int on_l = ph < 0.5f && fl < 0.55f, on_r = ph >= 0.5f && fl < 0.55f;

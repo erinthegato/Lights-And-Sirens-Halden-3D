@@ -297,6 +297,63 @@ int main(int argc, char **argv) {
   bx = FORT_X + 10; bz = FORT_Z;
   CHECK(world_collide(&bx, &bz, 0.35f, 0.1f) > 0 && dist2d(bx, bz, FORT_X, FORT_Z) >= FORT_R, "the fortress hill is solid");
 
+  /* radio: backup, prisoner van, tow truck */
+  {
+    int k2, t; for (k2 = 0; k2 < MAX_CARS; k2++) G.cars[k2].active = 0;
+    for (k2 = 0; k2 < MAX_PEDS; k2++) G.peds[k2].active = 0;
+    G.pl.escort = G.pl.custody = -1; G.pl.in_car = 0; G.co.state = 0; G.callout_timer = 999;
+    G.pl.p = v3(icx(1) + 2.5f, 0, icz(-1) + 30); ensure_loaded(); face(G.pl.p.x, G.pl.p.z - 20);
+    back_swipe(0.5f, 0.8f, 0.5f, 0.2f);
+    CHECK(G.rmenu_open, "rear swipe up opens the radio menu");
+    frames(5); shot("28_radio_menu");
+    G.rmenu_sel = 1; press(BTN_CROSS);
+    int bu = service_active(SV_BACKUP);
+    CHECK(bu >= 0, "backup requested");
+    for (t = 0; t < 30 * 90 && bu >= 0 && G.cars[bu].svc_state != SVS_ON_SCENE; t++) { frames(1); if (t % 30 == 0) { world_update(G.pl.p.x, G.pl.p.z); } }
+    printf("     backup arrived after %.0f s, %.0f m away\n", t / 30.0f, bu >= 0 ? dist2d(G.cars[bu].p.x, G.cars[bu].p.z, G.pl.p.x, G.pl.p.z) : -1);
+    int off = -1; for (k2 = 0; k2 < MAX_PEDS; k2++) if (G.peds[k2].active && G.peds[k2].officer) off = k2;
+    CHECK(bu >= 0 && G.cars[bu].svc_state == SVS_ON_SCENE && off >= 0, "backup drives to you and an officer gets out");
+    frames(90);
+    face(G.cars[bu].p.x, G.cars[bu].p.z); frames(2); shot("29_backup");
+    int runner = ped_spawn_at(G.pl.p.x + 6, G.pl.p.z - 4, person_new(0), 0);
+    PERS[G.peds[runner].person].truth = 1 << CH_THEFT;
+    G.peds[runner].state = PS_FLEE; ped_start_flee(&G.peds[runner]);
+    for (t = 0; t < 30 * 25 && G.peds[runner].state == PS_FLEE; t++) frames(1);
+    CHECK(G.peds[runner].state == PS_CUFFED || G.peds[runner].state == PS_ESCORT, "backup officer catches a runner");
+    frames(60);
+    CHECK(G.pl.escort == runner, "the caught suspect is handed to you");
+    radio_menu_open();
+    int vi = -1; for (k2 = 0; k2 < G.rmenu_n; k2++) if (G.rmenu_opt[k2] == 3) vi = k2;
+    CHECK(vi >= 0, "radio offers a prisoner van while escorting");
+    G.rmenu_sel = vi; press(BTN_CROSS);
+    int van = service_active(SV_VAN);
+    for (t = 0; t < 30 * 90 && van >= 0 && G.cars[van].svc_state != SVS_ON_SCENE; t++) frames(1);
+    CHECK(van >= 0 && G.cars[van].svc_state == SVS_ON_SCENE, "prisoner van arrives");
+    if (van >= 0) {
+      G.pl.p = v3(G.cars[van].p.x + fwdx(G.cars[van].yaw) * -3.0f, 0, G.cars[van].p.z + fwdz(G.cars[van].yaw) * -3.0f);
+      face(G.cars[van].p.x, G.cars[van].p.z); frames(30); shot("30_van");
+      press(BTN_CROSS);
+      CHECK(G.pl.custody >= 0 && G.custody_remote && booking_available(), "prisoner handed to the van, booking from the MDT anywhere");
+    }
+    /* tow a parked car */
+    int pc2 = car_spawn_near(G.pl.p.x, G.pl.p.z, 5, 60, 0);
+    if (pc2 >= 0) {
+      G.cars[pc2].state = CS_PARKED; G.cars[pc2].speed = 0;
+      int plate_veh = G.cars[pc2].veh;
+      G.pl.p = v3(G.cars[pc2].p.x + 4, 0, G.cars[pc2].p.z);
+      radio_menu_open();
+      int ti = -1; for (k2 = 0; k2 < G.rmenu_n; k2++) if (G.rmenu_opt[k2] == 4) ti = k2;
+      CHECK(ti >= 0, "radio offers a tow truck next to a parked car");
+      G.rmenu_sel = ti; press(BTN_CROSS);
+      for (t = 0; t < 30 * 120 && G.cars[pc2].active; t++) frames(1);
+      CHECK(!G.cars[pc2].active && VEH[plate_veh].impounded, "tow truck takes the car to the impound lot (%.0f s)", t / 30.0f);
+    }
+    radio_menu_open(); for (k2 = 0; k2 < G.rmenu_n; k2++) if (G.rmenu_opt[k2] == 2) G.rmenu_sel = k2; press(BTN_CROSS);
+    for (t = 0; t < 30 * 30 && off >= 0 && G.peds[off].active; t++) frames(1);
+    CHECK(off >= 0 && !G.peds[off].active, "backup stands down and leaves");
+    G.pl.custody = -1; G.custody_remote = 0;
+  }
+
   /* night and weather */
   {
     int k2; for (k2 = 0; k2 < MAX_CARS; k2++) G.cars[k2].active = 0;

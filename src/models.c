@@ -4,7 +4,7 @@
 #include "glinc.h"
 
 Model M_PED[PED_VARIANTS], M_CAR[CAR_COLORS], M_POLICE, M_POD_ON, M_POD_OFF;
-Model M_FORTRESS, M_COCKPIT, M_WHEEL, M_LAPTOP, M_RADAR, M_RADIO, M_PHONE, M_NOTEBOOK, M_IDCARD, M_MARKER, M_HANDS;
+Model M_FORTRESS, M_OFFICER, M_VAN, M_TOW, M_COCKPIT, M_WHEEL, M_LAPTOP, M_RADAR, M_RADIO, M_PHONE, M_NOTEBOOK, M_IDCARD, M_MARKER, M_HANDS;
 
 static Model done(MeshB *b) { Model m = model_upload(b); mb_free(b); return m; }
 
@@ -147,6 +147,39 @@ void models_init(void) {
   static const uint32_t CARC[CAR_COLORS] = {0xC9CCD1, 0x1E1F22, 0x8E1B1B, 0x1E3F73, 0xE9E7E1, 0x4F6B4C, 0x6A6E75};
   for (i = 0; i < CAR_COLORS; i++) { car(&b, CARC[i], 0); M_CAR[i] = done(&b); }
   car(&b, 0xF4F4F2, 1); M_POLICE = done(&b);
+  /* police officer: dark uniform, yellow high-vis vest, cap */
+  ped(&b, 0x1F2533, 0x1F2533, 0xE2BC98, 0x2B1E14);
+  mb_box(&b, -0.26f, 0.95f, -0.14f, 0.26f, 1.45f, 0.14f, 0xD9E021);
+  mb_box(&b, -0.26f, 1.12f, -0.145f, 0.26f, 1.18f, 0.145f, 0xC8C8C8);
+  mb_box(&b, -0.13f, 1.8f, -0.17f, 0.13f, 1.88f, 0.13f, 0x151A26);
+  M_OFFICER = done(&b);
+  { /* prisoner transport van */
+    int k, row;
+    mb_box(&b, -0.98f, 0.35f, -1.5f, 0.98f, 2.35f, 2.7f, 0xF4F4F2);
+    mb_box(&b, -0.98f, 0.35f, -2.7f, 0.98f, 1.15f, -1.5f, 0xF4F4F2);
+    mb_quad(&b, v3(-0.98f, 1.15f, -2.7f), v3(-0.98f, 2.2f, -1.5f), v3(0.98f, 2.2f, -1.5f), v3(0.98f, 1.15f, -2.7f), 0x26313C);
+    for (k = 0; k < 26; k++) for (row = 0; row < 2; row++) {
+      uint32_t c = ((k + row) & 1) ? 0x151515 : 0xF2C21B; float z0 = -2.7f + k * 0.207f;
+      mb_panel(&b, 2, 0.985f, z0, z0 + 0.207f, 0.75f + row * 0.16f, 0.91f + row * 0.16f, c);
+      mb_panel(&b, 3, -0.985f, z0, z0 + 0.207f, 0.75f + row * 0.16f, 0.91f + row * 0.16f, c);
+    }
+    mb_text(&b, 2, 0.985f, 0.6f, 1.75f, 0.05f, "POLITI", 0x151515);
+    mb_text(&b, 3, -0.985f, 0.6f, 1.75f, 0.05f, "POLITI", 0x151515);
+    mb_panel(&b, 0, 2.71f, -0.9f, 0.9f, 0.5f, 2.2f, 0xDCDCD8);
+    mb_box(&b, -0.5f, 2.35f, -1.4f, 0.5f, 2.45f, -1.1f, 0x2A6BFF);
+    for (k = 0; k < 2; k++) { float z = k ? 1.9f : -1.9f; mb_box(&b, -1.02f, 0, z - 0.35f, -0.74f, 0.68f, z + 0.35f, 0x1A1A1A); mb_box(&b, 0.74f, 0, z - 0.35f, 1.02f, 0.68f, z + 0.35f, 0x1A1A1A); }
+    M_VAN = done(&b);
+    /* tow truck: yellow cab, flatbed, orange beacon */
+    mb_box(&b, -1.05f, 0.45f, -3.1f, 1.05f, 2.4f, -1.3f, 0xE8B01C);
+    mb_panel(&b, 1, -3.11f, -0.9f, 0.9f, 1.5f, 2.25f, 0x26313C);
+    mb_box(&b, -1.05f, 0.9f, -1.3f, 1.05f, 1.15f, 3.4f, 0x3A3C40);
+    mb_box(&b, -1.05f, 1.15f, 3.1f, 1.05f, 1.55f, 3.4f, 0x2A2C30);
+    mb_box(&b, -0.35f, 2.4f, -2.4f, 0.35f, 2.55f, -2.1f, 0xFF8A1E);
+    mb_text(&b, 2, 1.055f, -2.2f, 1.6f, 0.035f, "BERGING", 0x151515);
+    mb_text(&b, 3, -1.055f, -2.2f, 1.6f, 0.035f, "BERGING", 0x151515);
+    for (k = 0; k < 3; k++) { float z = k == 0 ? -2.4f : (k == 1 ? 1.6f : 2.7f); mb_box(&b, -1.08f, 0, z - 0.4f, -0.78f, 0.8f, z + 0.4f, 0x1A1A1A); mb_box(&b, 0.78f, 0, z - 0.4f, 1.08f, 0.8f, z + 0.4f, 0x1A1A1A); }
+    M_TOW = done(&b);
+  }
   mb_box(&b, -0.26f, 1.52f, -0.09f, 0.26f, 1.67f, 0.13f, 0x4FA2FF); M_POD_ON = done(&b);
   mb_box(&b, -0.26f, 1.52f, -0.09f, 0.26f, 1.67f, 0.13f, 0x203A5C); M_POD_OFF = done(&b);
 

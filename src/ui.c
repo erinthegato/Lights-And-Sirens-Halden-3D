@@ -25,7 +25,7 @@
 
 int ui_pass;
 typedef struct { int valid; float sx0, sy0, sx1, sy1, cw, ch; } TouchMap;
-static TouchMap tm_mdt, tm_nb;
+static TouchMap tm_mdt, tm_nb, tm_radio;
 static int touch_was;   /* front touch held last frame */
 
 static void touch_map_set(TouchMap *t, M4 proj, M4 mv, float cw, float ch) {
@@ -290,13 +290,13 @@ static void booking_file(int release) {
   int k;
   for (k = 0; k < MAX_PEDS; k++) if (G.peds[k].active && G.peds[k].person == pi) G.peds[k].active = 0;
   if (G.co.state && G.co.ped >= 0) call_done(1);
-  G.pl.custody = -1;
+  G.pl.custody = -1; G.custody_remote = 0;
   G.mdt_page = MDT_REPORTS; G.mdt_sel = 0;
   records_save(G.data_dir);
 }
 
 void mdt_input(const Input *in) {
-  int pages = G.pl.custody >= 0 && dist2d(G.pc.p.x, G.pc.p.z, STATION_X, STATION_Z) < 6 ? MDT_PAGES : MDT_PAGES - 1;
+  int pages = booking_available() ? MDT_PAGES : MDT_PAGES - 1;
   if (pressed(BTN_CIRCLE) || pressed(BTN_SELECT)) { G.mdt_open = 0; return; }
   if (pressed(BTN_R)) { G.mdt_page = (G.mdt_page + 1) % pages; G.mdt_sel = 0; }
   if (pressed(BTN_L)) { G.mdt_page = (G.mdt_page + pages - 1) % pages; G.mdt_sel = 0; }
@@ -328,6 +328,62 @@ void mdt_input(const Input *in) {
       else booking_file(G.mdt_sel == CH_COUNT + 1);
     }
   }
+}
+
+/* ===================== radio menu ===================== */
+enum { R_CALL, R_BACKUP, R_STANDDOWN, R_TRANSPORT, R_TOW, R_CLOSE };
+
+static const char *radio_opt_text(int o) {
+  switch (o) {
+  case R_CALL: return G.co.state == 1 ? ">ACCEPT CALL" : G.co.state == 0 ? ">READY FOR CALL" : ">CODE 4, END CALL";
+  case R_BACKUP: return ">BACKUP";
+  case R_STANDDOWN: return ">STAND DOWN BKUP";
+  case R_TRANSPORT: return ">PRISONER VAN";
+  case R_TOW: return ">TOW TRUCK";
+  default: return ">CLOSE";
+  }
+}
+
+int booking_available(void) {
+  return G.pl.custody >= 0 && (G.custody_remote || dist2d(G.pc.p.x, G.pc.p.z, STATION_X, STATION_Z) < 6);
+}
+
+void radio_menu_open(void) {
+  int k, parked = 0;
+  float px = G.pl.p.x, pz = G.pl.p.z;
+  for (k = 0; k < MAX_CARS; k++) if (G.cars[k].active && !G.cars[k].kind && G.cars[k].state == CS_PARKED && dist2d(G.cars[k].p.x, G.cars[k].p.z, px, pz) < 40) parked = 1;
+  G.rmenu_n = 0;
+  G.rmenu_opt[G.rmenu_n++] = R_CALL;
+  G.rmenu_opt[G.rmenu_n++] = service_active(SV_BACKUP) >= 0 ? R_STANDDOWN : R_BACKUP;
+  if (G.pl.escort >= 0 && service_active(SV_VAN) < 0 && G.pl.custody < 0) G.rmenu_opt[G.rmenu_n++] = R_TRANSPORT;
+  if (parked && service_active(SV_TOW) < 0) G.rmenu_opt[G.rmenu_n++] = R_TOW;
+  G.rmenu_opt[G.rmenu_n++] = R_CLOSE;
+  G.rmenu_open = 1; G.rmenu_sel = 0;
+}
+
+static void radio_do(int o) {
+  G.rmenu_open = 0; G.radio_t = fmaxf(G.radio_t, 0.4f);
+  switch (o) {
+  case R_CALL:
+    if (G.co.state == 1) callout_accept();
+    else if (G.co.state == 0) { radio_say("Unit 31-14: available for calls."); G.callout_timer = 5; }
+    else { radio_say("Unit 31-14: code 4, clearing the call."); G.co.state = 0; G.callout_timer = 60; }
+    break;
+  case R_BACKUP: service_call(SV_BACKUP); break;
+  case R_STANDDOWN: service_dismiss(SV_BACKUP); break;
+  case R_TRANSPORT: service_call(SV_VAN); break;
+  case R_TOW: service_call(SV_TOW); break;
+  default: break;
+  }
+}
+
+void radio_menu_input(const Input *in) {
+  float u, v;
+  if (pressed(BTN_UP)) G.rmenu_sel = (G.rmenu_sel + G.rmenu_n - 1) % G.rmenu_n;
+  if (pressed(BTN_DOWN)) G.rmenu_sel = (G.rmenu_sel + 1) % G.rmenu_n;
+  if (touch_tap(in, &tm_radio, &u, &v)) { int row = (int)((v - 11) / 10); if (row >= 0 && row < G.rmenu_n) { radio_do(G.rmenu_opt[row]); return; } }
+  if (pressed(BTN_CROSS)) radio_do(G.rmenu_opt[G.rmenu_sel]);
+  else if (pressed(BTN_CIRCLE) || G.last_gesture == G_SWIPE_U) G.rmenu_open = 0;
 }
 
 /* ===================== drawing helpers ===================== */
@@ -397,7 +453,7 @@ static void row_bg(int i, float y) { if (G.mdt_sel == i) cv_rect(80, y - 2, 170,
 
 static void mdt_draw(void) {
   char t[80];
-  int pages = G.pl.custody >= 0 && dist2d(G.pc.p.x, G.pc.p.z, STATION_X, STATION_Z) < 6 ? MDT_PAGES : MDT_PAGES - 1;
+  int pages = booking_available() ? MDT_PAGES : MDT_PAGES - 1;
   int i, n, ids[64];
   static const char *TITLES[MDT_PAGES] = {"SHIFT", "PERSON LOOKUP", "VEHICLE LOOKUP", "REPORTS", "COURT DOCKET", "BOOKING"};
   mdt_header(TITLES[G.mdt_page]);
@@ -416,7 +472,10 @@ static void mdt_draw(void) {
       snprintf(t, sizeof t, "%s  %dm", G.co.where, (int)dist2d(G.pc.p.x, G.pc.p.z, G.co.x, G.co.z));
       cv_text(84, y, 1, MDT_DIM, t); y += 14;
     } else { cv_text(84, y, 1, MDT_DIM, "No active call. Patrol."); y += 14; }
-    if (G.pl.custody >= 0) { snprintf(t, sizeof t, "CUSTODY: %s", person_name(G.pl.custody)); cv_text(84, y, 1, MDT_AMB, t); y += 11; cv_text(84, y, 1, MDT_DIM, "Book at the station bay"); y += 14; }
+    if (G.pl.custody >= 0) { snprintf(t, sizeof t, "CUSTODY: %s", person_name(G.pl.custody)); cv_text(84, y, 1, MDT_AMB, t); y += 11; cv_text(84, y, 1, MDT_DIM, G.custody_remote ? "With transport: book now" : "Book at the station bay"); y += 14; }
+    { static const char *UN[4] = {"", "Backup", "Transport", "Tow truck"}; int k;
+      for (k = 1; k <= 3; k++) { int u = service_active(k); if (u < 0) continue;
+        snprintf(t, sizeof t, "%s: %s", UN[k], G.cars[u].svc_state == SVS_ON_SCENE ? "on scene" : "on the way"); cv_text(84, y, 1, MDT_GRN, t); y += 11; } }
     snprintf(t, sizeof t, "Arrests %d  Fines %d", G.arrests, G.fines); cv_text(84, y, 1, MDT_FG, t); y += 11;
     snprintf(t, sizeof t, "Convicted %d  Complaints %d", G.convictions, G.complaints); cv_text(84, y, 1, MDT_FG, t); y += 11;
     snprintf(t, sizeof t, "Standing %d", G.reputation); cv_text(84, y, 1, G.reputation < 0 ? MDT_RED : MDT_GRN, t); y += 16;
@@ -470,6 +529,7 @@ static void mdt_draw(void) {
       cv_text(dx, y, 1, v->reg_expired ? MDT_AMB : MDT_GRN, v->reg_expired ? "Registration: EXPIRED" : "Registration: valid"); y += 12;
       cv_text(dx, y, 1, v->uninsured ? MDT_RED : MDT_GRN, v->uninsured ? "Insurance: NONE" : "Insurance: valid"); y += 12;
       if (v->stolen) { cv_text(dx, y, 2, MDT_RED, "STOLEN"); y += 20; }
+      if (v->impounded) { cv_text(dx, y, 1, MDT_AMB, "IMPOUNDED"); y += 12; }
       if (v->clocked) { snprintf(t, sizeof t, "Radar: %d km/h", v->clocked); cv_text(dx, y, 1, MDT_AMB, t); y += 12; }
     } else cv_text(dx, 42, 1, MDT_DIM, "Drive behind a car, then run its plate.");
     break;
@@ -689,10 +749,10 @@ void ui_draw_viewmodel(void) {
     ui_flush(cd);
   }
 
-  /* handheld radio: comes up on the left when dispatch talks */
-  if (G.radio_t > 0 && pl->lean < 0.2f) {
-    float s = clampf(G.radio_t, 0, 0.35f) / 0.35f;
-    int busy = G.nb.open || G.card_t > 0 || pl->in_car;
+  /* handheld radio: comes up on the left when dispatch talks; its menu asks for units */
+  if ((G.radio_t > 0 || G.rmenu_open) && pl->lean < 0.2f) {
+    float s = G.rmenu_open ? 1.0f : clampf(G.radio_t, 0, 0.35f) / 0.35f;
+    int busy = !G.rmenu_open && (G.nb.open || G.card_t > 0 || pl->in_car);
     M4 m = busy ? m4_trans(-0.2f, -0.2f + 0.08f * s, -0.27f) : m4_trans(-0.125f, -0.2f + 0.1f * s, -0.2f);
     m = m4_mul(m, m4_mul(m4_roty(0.3f), m4_rotz(0.06f)));
     draw_held(&M_RADIO, m);
@@ -700,12 +760,22 @@ void ui_draw_viewmodel(void) {
     cv_begin();
     cv_rect(0, 0, 96, 64, 0x9BB07AFF);
     cv_rect(0, 0, 96, 10, 0x7E9460FF);
-    cv_text(2, 1, 1, 0x1E2A14FF, "CH1 HALDEN");
-    char l[5][40]; int k, n = wrap(G.radio[0], 16, l, 5);
-    for (k = 0; k < n; k++) cv_text(1, 12 + k * 10, 1, 0x1E2A14FF, l[k]);
+    if (G.rmenu_open) {
+      int k;
+      cv_text(2, 1, 1, 0x1E2A14FF, "CH1  REQUEST");
+      for (k = 0; k < G.rmenu_n; k++) {
+        if (k == G.rmenu_sel) cv_rect(0, 11 + k * 10, 96, 10, 0x1E2A14FF);
+        cv_text(2, 12 + k * 10, 1, k == G.rmenu_sel ? 0x9BB07AFF : 0x1E2A14FF, radio_opt_text(G.rmenu_opt[k]));
+      }
+    } else {
+      cv_text(2, 1, 1, 0x1E2A14FF, "CH1 HALDEN");
+      char l[5][40]; int k, n = wrap(G.radio[0], 16, l, 5);
+      for (k = 0; k < n; k++) cv_text(1, 12 + k * 10, 1, 0x1E2A14FF, l[k]);
+    }
     M4 lcd = panel_matrix(m4_mul(m, m4_trans(0, 0.04f, 0.001f)), 0.06f, 0.04f, 96, 64);
+    if (ui_pass == 1) touch_map_set(&tm_radio, G.proj, lcd, 96, 64);
     ui_flush(lcd);
-  }
+  } else if (ui_pass == 1) tm_radio.valid = 0;
 }
 
 /* ===================== flat overlay: only the aiming dot, pause and loading ===================== */
@@ -719,9 +789,9 @@ void ui_draw_overlay(void) {
   } else if (G.mode == MODE_PAUSE) {
     static const char *HELP[] = {
       "ON FOOT", "Left stick move, right stick look", "Rear pad tap: sprint on/off", "Rear swipe left/right: radar gun, phone",
-      "Rear swipe down: crouch   up: radio", "Two-finger rear tap: phone map", "X talk, act   Triangle get in car", "R use radar gun   L aim",
+      "Rear swipe down: crouch   up: radio menu", "Two-finger rear tap: phone map", "X talk, act   Triangle get in car", "R use radar gun   L aim",
       "", "IN THE CAR", "R / L drive, brake   Circle lights", "Rear tap: siren   swipe up: lights", "Rear swipe left/right: siren tone",
-      "SELECT or tap laptop: MDT", "X at station bay: book suspect", "Triangle: get out", "", "START: back to patrol", NULL};
+      "SELECT or tap laptop: MDT   D-pad down: radio", "X at station bay: book suspect", "Triangle: get out", "", "START: back to patrol", NULL};
     int i;
     cv_rect(0, 0, SCREEN_W, SCREEN_H, 0x000000B0);
     cv_text(40, 24, 3, 0xFFFFFFFF, "PAUSED");

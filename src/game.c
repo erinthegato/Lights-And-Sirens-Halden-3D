@@ -76,6 +76,8 @@ void game_frame(const Input *in, float dt) {
     G.pc.speed = approach(G.pc.speed, 0, 8 * dt);
     G.pc.p.x += fwdx(G.pc.yaw) * G.pc.speed * dt; G.pc.p.z += fwdz(G.pc.yaw) * G.pc.speed * dt;
     G.pl.p = G.pc.p;
+  } else if (G.rmenu_open) {
+    radio_menu_input(in);
   } else if (G.nb.open) {
     notebook_input(in);
   } else {
@@ -86,6 +88,7 @@ void game_frame(const Input *in, float dt) {
   G.pl.lean = approach(G.pl.lean, G.mdt_open ? 1.0f : 0.0f, dt * 3.0f);
 
   if (G.radio_t > 0) G.radio_t -= dt;
+  if (G.rmenu_open && G.radio_t < 0.5f) G.radio_t = 0.5f;
   if (G.card_t > 0) G.card_t -= dt;
   if (G.status_t > 0) G.status_t -= dt;
   if (G.cam_shake > 0) G.cam_shake = fmaxf(0, G.cam_shake - dt * 1.5f);

@@ -84,7 +84,7 @@ M4 panel_matrix(M4 base, float w, float h, float cw, float ch);
 #define PED_VARIANTS 8
 #define CAR_COLORS 7
 extern Model M_PED[PED_VARIANTS], M_CAR[CAR_COLORS], M_POLICE, M_POD_ON, M_POD_OFF;
-extern Model M_FORTRESS, M_COCKPIT, M_WHEEL, M_LAPTOP, M_RADAR, M_RADIO, M_PHONE, M_NOTEBOOK, M_IDCARD, M_MARKER, M_HANDS;
+extern Model M_FORTRESS, M_OFFICER, M_VAN, M_TOW, M_COCKPIT, M_WHEEL, M_LAPTOP, M_RADAR, M_RADIO, M_PHONE, M_NOTEBOOK, M_IDCARD, M_MARKER, M_HANDS;
 void models_init(void);
 
 /* ---------------- people, vehicles, reports and court (records.c) ---------------- */
@@ -106,7 +106,7 @@ typedef struct {
 typedef struct {
   char plate[10];
   int16_t model, color, owner;     /* owner = person */
-  uint8_t reg_expired, uninsured, stolen, known, in_use;
+  uint8_t reg_expired, uninsured, stolen, known, in_use, impounded;
   int16_t clocked;                 /* radar speed, km/h (0 = not clocked) */
 } Vehicle;
 enum { CASE_PENDING, CASE_CONVICTED, CASE_ACQUITTED, CASE_DISMISSED, CASE_FINE_PAID };
@@ -141,19 +141,24 @@ extern const char *CAR_MODELS[5];
 extern const char *CAR_COLOR_NAMES[CAR_COLORS];
 
 /* ---------------- actors ---------------- */
-enum { PS_WALK, PS_STOPPED, PS_FLEE, PS_CUFFED, PS_ESCORT, PS_IDLE, PS_DOWN };
+enum { PS_WALK, PS_STOPPED, PS_FLEE, PS_CUFFED, PS_ESCORT, PS_IDLE, PS_DOWN, PS_OFFICER };
 typedef struct {
   int active, state, person, variant, callout;
   V3 p; float yaw, speed, timer, side;
   int bx, bz, corner, dir, will_flee;
   int fx, fz, fdir, before_down;      /* fleeing: next street corner, direction we came from */
+  int officer, unit, hold;            /* backup officer (and their car); hold: kept cuffed by backup */
 } Ped;
 enum { CS_DRIVE, CS_PULLING, CS_STOPPED, CS_PARKED, CS_FLEE };
 typedef struct {
   int active, state, veh, driver, color, callout;
   V3 p; float yaw, speed, cruise, pull_t, weave;
   int ix, iz, d, nd, phase; float tx, tz;
+  int kind, svc_state, lights;        /* kind: 0 traffic, 1 backup, 2 prisoner van, 3 tow truck */
+  float dest_x, dest_z, svc_t;
 } Car;
+enum { SV_NONE, SV_BACKUP, SV_VAN, SV_TOW };
+enum { SVS_DRIVING, SVS_ON_SCENE, SVS_LEAVING };
 #define MAX_PEDS 22
 #define MAX_CARS 12
 void actors_init(void);
@@ -163,6 +168,9 @@ int ped_spawn_at(float x, float z, int person, int callout);
 int car_spawn_near(float x, float z, float mind, float maxd, int callout);
 void ped_turn_to_player(Ped *pd);
 void car_resume(int i);
+int service_call(int kind);
+int service_active(int kind);   /* index of that unit on its way or on scene, or -1 */
+void service_dismiss(int kind);
 void ped_knock(int i, float from_x, float from_z);
 void ped_start_flee(Ped *pd);
 extern const char *SHIRT_NAMES[PED_VARIANTS];
@@ -229,7 +237,9 @@ typedef struct {
   char radio[4][80]; float radio_t;
   int card_person; float card_t;
   int arrests, fines, convictions, complaints, reputation;
-  int check_person; float check_t;        /* name check over the radio, answer comes after a moment */
+  int check_person; float check_t;
+  int custody_remote;                     /* prisoner went with the transport van: book from any MDT */
+  int rmenu_open, rmenu_sel, rmenu_n, rmenu_opt[6];        /* name check over the radio, answer comes after a moment */
   float callout_timer;
   unsigned held, pressed;
   float cam_shake;
@@ -263,6 +273,9 @@ void ui_touch_end_frame(const Input *in);
 void ui_car_touch(const Input *in);
 M4 laptop_local(void);
 void callout_update(float dt);
+void radio_menu_open(void);
+void radio_menu_input(const Input *in);
+int booking_available(void);
 void callout_offer(void);
 void callout_accept(void);
 #endif

@@ -25,7 +25,7 @@ int player_target_ped(float range) {
   int i, best = -1; float bd = range;
   for (i = 0; i < MAX_PEDS; i++) {
     Ped *pd = &G.peds[i];
-    if (!pd->active || pd->state == PS_ESCORT) continue;
+    if (!pd->active || pd->state == PS_ESCORT || pd->officer) continue;
     float dx = pd->p.x - G.pl.p.x, dz = pd->p.z - G.pl.p.z, d = sqrtf(dx * dx + dz * dz);
     if (d > bd) continue;
     if (d > 0.8f && fabsf(wrapa(yaw_to(dx, dz) - G.pl.yaw)) > 0.55f) continue;
@@ -81,11 +81,7 @@ void player_exit_car(void) {
   world_collide(&pl->p.x, &pl->p.z, 0.35f, 0.1f);
 }
 
-static void use_radio(void) {
-  if (G.co.state == 1) callout_accept();
-  else if (G.co.state == 0) callout_offer();
-  else radio_say("Unit 31-14: still on %s.", G.co.where);
-}
+static void use_radio(void) { radio_menu_open(); }
 
 static void radar_aim(float dt) {
   Player *pl = &G.pl;
@@ -169,6 +165,19 @@ static void on_foot(const Input *in, float dt, int gest) {
     }
   }
   if (pressed(BTN_CROSS)) {
+    int van = service_active(SV_VAN);
+    if (pl->escort >= 0 && van >= 0 && G.cars[van].svc_state == SVS_ON_SCENE && pl->custody < 0 &&
+        dist2d(pl->p.x, pl->p.z, G.cars[van].p.x, G.cars[van].p.z) < 4.5f) {   /* hand the prisoner to the van */
+      Ped *pd = &G.peds[pl->escort];
+      pl->custody = pd->person; G.custody_remote = 1; pd->active = 0; pl->escort = -1;
+      radio_say("Transport 31-90: prisoner received. Book them on your MDT.");
+      service_dismiss(SV_VAN);
+      return;
+    }
+    if (pl->escort < 0) {   /* take over a prisoner your backup is holding */
+      int t = player_target_ped(2.6f);
+      if (t >= 0 && G.peds[t].state == PS_CUFFED && G.peds[t].hold) { G.peds[t].hold = 0; G.peds[t].state = PS_ESCORT; pl->escort = t; return; }
+    }
     if (pl->escort >= 0 && dcar < 3.4f) { player_enter_car(); pl->in_car = 0; pl->yaw = G.pc.yaw; return; }   /* seat the prisoner, stay outside */
     int t = player_target_ped(2.6f);
     if (t >= 0 && G.peds[t].state != PS_FLEE) { notebook_open_ped(t); return; }
@@ -244,7 +253,8 @@ static void in_car(const Input *in, float dt, int gest) {
   if (hit && fabsf(pc->speed) > 3) { G.cam_shake = fminf(0.6f, fabsf(pc->speed) * 0.03f); pc->speed *= 0.45f; }
 
   if (pressed(BTN_SELECT)) { G.mdt_open = 1; if (G.mdt_page == MDT_BOOKING && pl->custody < 0) G.mdt_page = MDT_HOME; }
-  if (pressed(BTN_CROSS) && pl->custody >= 0 && dist2d(pc->p.x, pc->p.z, STATION_X, STATION_Z) < 6 && fabsf(pc->speed) < 1) {
+  if (pressed(BTN_DOWN)) radio_menu_open();
+  if (pressed(BTN_CROSS) && booking_available() && fabsf(pc->speed) < 1) {
     G.mdt_open = 1; G.mdt_page = MDT_BOOKING; G.book_sel = 0; G.book_cursor = 0;
   }
   if (pressed(BTN_TRIANGLE) && fabsf(pc->speed) < 1.5f) { audio_horn(0); audio_set_engine(0, 0); player_exit_car(); }

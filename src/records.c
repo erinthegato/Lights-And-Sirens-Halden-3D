@@ -205,7 +205,7 @@ void court_update(float now) {
 }
 
 /* ---------- saves ---------- */
-#define SAVE_MAGIC 0x4C415331   /* "LAS1" */
+#define SAVE_MAGIC 0x4C415332   /* "LAS2" */
 void records_save(const char *dir) {
   char path[200]; FILE *f;
   snprintf(path, sizeof path, "%s/records.dat", dir);

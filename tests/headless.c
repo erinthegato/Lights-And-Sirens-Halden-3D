@@ -354,6 +354,38 @@ int main(int argc, char **argv) {
     G.pl.custody = -1; G.custody_remote = 0;
   }
 
+  /* inside the station: lockers, booking desk, cells */
+  {
+    int k2; for (k2 = 0; k2 < MAX_PEDS; k2++) G.peds[k2].active = 0;
+    G.pl.escort = G.pl.custody = -1; G.pl.in_car = 0; G.mdt_open = 0; G.pl.lean = 0; G.nb.open = 0;
+    G.pl.p = v3(LOCKER_X, 0, LOCKER_Z - 1.5f); ensure_loaded(); face(LOCKER_X, LOCKER_Z + 2);
+    float sx = G.pl.p.x, sz = G.pl.p.z;
+    press(BTN_CROSS);
+    CHECK(G.nb.open && G.nb.kind == 2, "X at the lockers shows the shift report");
+    frames(10); shot("34_lockers");
+    G.nb.open = 0;
+    G.pl.p = v3(48, 0, 37); face(30, 50); frames(2); shot("35_lobby");
+    G.pl.p = v3(30, 0, 47); face(20, 53); frames(2); shot("36_cells");
+    /* walking out of the front door works, walls block */
+    G.pl.p = v3(47.5f, 0, 36); face(47.5f, 20); in.ly = -1; frames(45); in.ly = 0;
+    CHECK(G.pl.p.z < 33, "out through the front door (z %.1f)", G.pl.p.z);
+    G.pl.p = v3(40, 0, 36); face(40, 20); in.ly = -1; frames(45); in.ly = 0;
+    CHECK(G.pl.p.z > 34.2f, "the front wall is solid (z %.1f)", G.pl.p.z);
+    (void)sx; (void)sz;
+    /* walk a prisoner to the booking desk */
+    int pi = person_new(0); PERS[pi].truth = 1 << CH_THEFT; PERS[pi].items = IT_STOLEN; PERS[pi].found = IT_STOLEN; PERS[pi].evid = 1 << CH_THEFT;
+    int pr = ped_spawn_at(DESK_X + 1, DESK_Z + 3, pi, 0);
+    G.peds[pr].state = PS_ESCORT; G.pl.escort = pr; PERS[pi].held = 1;
+    G.pl.p = v3(DESK_X, 0, DESK_Z + 1.7f); face(DESK_X, DESK_Z);
+    int before = ncases;
+    press(BTN_CROSS);
+    CHECK(G.pl.custody == pi && G.mdt_open && G.mdt_page == MDT_BOOKING, "X at the desk: prisoner to the cells, booking screen");
+    frames(40); shot("37_desk_booking");
+    G.mdt_sel = CH_THEFT; press(BTN_CROSS); G.mdt_sel = CH_COUNT; press(BTN_CROSS);
+    CHECK(ncases == before + 1 && G.pl.custody < 0, "booked at the desk");
+    press(BTN_CIRCLE); frames(30);
+  }
+
   /* conversations, new callouts, evidence */
   {
     int k2, t; for (k2 = 0; k2 < MAX_CARS; k2++) G.cars[k2].active = 0;

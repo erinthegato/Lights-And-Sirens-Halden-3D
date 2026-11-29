@@ -180,10 +180,10 @@ void court_update(float now) {
     for (k = 0; k < c->nch; k++) {
       int ch = c->charges[k], bit = 1 << ch;
       float pc;
-      if (!(p->truth & bit)) pc = 0.03f;
+      if (!(p->truth & bit)) pc = 0.0f;   /* the court never convicts for something that did not happen */
       else if (p->evid & bit) pc = 0.88f;
       else pc = 0.3f;
-      if (c->plea) pc = 1.0f;
+      if (c->plea && (p->truth & bit)) pc = 1.0f;
       if (frand() < pc) {
         c->outcome[k] = OUT_GUILTY; guilty_n++;
         c->fine += (int)(CHARGES[ch].fine * (0.6f + 0.4f * frand()));

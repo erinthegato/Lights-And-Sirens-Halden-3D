@@ -178,6 +178,18 @@ static void on_foot(const Input *in, float dt, int gest) {
       int t = player_target_ped(2.6f);
       if (t >= 0 && G.peds[t].state == PS_CUFFED && G.peds[t].hold) { G.peds[t].hold = 0; G.peds[t].state = PS_ESCORT; pl->escort = t; return; }
     }
+    if (near_desk()) {   /* booking desk: a prisoner goes to the cells and onto the booking screen */
+      if (pl->escort >= 0 && pl->custody < 0) {
+        Ped *pd = &G.peds[pl->escort];
+        pl->custody = pd->person; pl->escort = -1;
+        pd->p = v3(19.5f, 0.15f, 53.0f); pd->state = PS_IDLE; pd->hold = 1; pd->yaw = 0;
+        radio_say("Unit 31-14: prisoner in cell 1. Booking now.");
+      }
+      G.mdt_open = 1;
+      if (booking_available()) { G.mdt_page = MDT_BOOKING; G.book_sel = 0; G.mdt_sel = 0; } else if (G.mdt_page == MDT_BOOKING) G.mdt_page = MDT_HOME;
+      return;
+    }
+    if (dist2d(pl->p.x, pl->p.z, LOCKER_X, LOCKER_Z) < 2.2f) { notebook_open_report(); return; }
     int ex = exhibit_target();
     if (ex >= 0 && player_target_ped(1.5f) < 0) { exhibit_collect(ex); return; }
     if (pl->escort >= 0 && dcar < 3.4f) { player_enter_car(); pl->in_car = 0; pl->yaw = G.pc.yaw; return; }   /* seat the prisoner, stay outside */

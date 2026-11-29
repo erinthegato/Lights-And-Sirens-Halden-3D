@@ -58,6 +58,14 @@ Resting your fingers on the rear pad does nothing: only short taps and quick swi
 - **Voice lines** recorded with ElevenLabs: dispatch over the radio (radio-filtered) and people you stop.
 - Traffic gives way at junctions (to the right, as in Norway); hitting people with the car costs you;
   runners flee along the streets.
+- **Police station you can walk into**: the shift starts in the locker room (X at the lockers: shift report and
+  save), lobby, cells, and a booking desk: walk a prisoner to it, they go to a cell and you book them on the terminal.
+- **Questions** in the notebook (where are you going, anything illegal, have you been drinking...). Liars get nervous.
+- **More callouts**: burglary (with evidence at the house), domestic dispute (take the victim's statement), traffic
+  accident (two crashed cars, check both drivers), missing person (find them, take them home).
+- **Evidence**: bag crowbars and stolen goods at scenes, lift fingerprints and the lab names the suspect (wanted if they got away).
+- **Pursuits**: fleeing cars swerve round traffic; PIT them (nudge a back corner at speed) or ask the radio for a spike strip.
+- **Night**: windows light up; walk animation for people; the shift (clock, weather, where you are) is saved.
 - Records and court cases are saved in `ux0:data/LASH3D/`.
 - Hidden stats (FPS, quality, chunks): hold L + R and press START. Quality drops automatically if the Vita
   can't keep 27 fps.

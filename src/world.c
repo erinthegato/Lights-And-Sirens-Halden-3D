@@ -290,7 +290,59 @@ static void gen_police(Slot *s, MeshB *b, float x0, float z0) {
   }
   mb_panel(b, 1, sz0 - 0.04f, x0 + 44, x0 + 51, 0, 2.6f, 0x5C7A8E);                      /* glass doors */
   mb_panel(b, 1, sz0 - 0.04f, bx - 2.5f, bx + 2.5f, 0, 3.8f, 0x3B3F44);                  /* garage door */
-  add_box(s, sx0, sz0, sx1, sz1, h + 1);
+
+  /* ---- inside: lobby, booking room, cells, locker room. The outer box faces outwards, so from
+     inside it is invisible and these rooms show instead; walls are separate boxes you can't pass. */
+  const uint32_t WALL = 0xE4E1D8, FLOOR = 0xB9B4A8, TRIM = 0x1B3A6B;
+  float ih = 3.2f, t = 0.3f;
+  mb_ground(b, sx0 + t, sz0 + t, sx1 - t, sz1 - t, 0.012f, FLOOR);
+  mb_quad(b, v3(sx0, ih, sz0), v3(sx1, ih, sz0), v3(sx1, ih, sz1), v3(sx0, ih, sz1), 0xD8D6D0);     /* ceiling, seen from below */
+#define IWALL(ax0, az0, ax1, az1) do { mb_box(b, x0 + (ax0), 0, z0 + (az0), x0 + (ax1), ih, z0 + (az1), WALL); add_box(s, x0 + (ax0), z0 + (az0), x0 + (ax1), z0 + (az1), 10); } while (0)
+  /* outer walls from the inside, with the front door and the garage door open */
+  IWALL(16, 34, 27.5f, 34.3f); IWALL(32.5f, 34, 44, 34.3f); IWALL(51, 34, 60, 34.3f);
+  mb_box(b, bx - 2.5f, 2.6f, sz0, bx + 2.5f, ih, sz0 + t, WALL); mb_box(b, x0 + 44, 2.6f, sz0, x0 + 51, ih, sz0 + t, WALL);
+  IWALL(16, 55.7f, 60, 56); IWALL(16, 34, 16.3f, 56); IWALL(59.7f, 34, 60, 56);
+  /* rooms */
+  IWALL(36, 34.3f, 36.2f, 40); IWALL(36, 42, 36.2f, 45);                       /* booking | lobby, door at z 40-42 */
+  mb_box(b, x0 + 36, 2.3f, z0 + 40, x0 + 36.2f, ih, z0 + 42, WALL);
+  IWALL(16.3f, 45, 26, 45.2f); IWALL(28, 45, 50, 45.2f); IWALL(52, 45, 59.7f, 45.2f);   /* doors to cells and lockers */
+  mb_box(b, x0 + 26, 2.3f, z0 + 45, x0 + 28, ih, z0 + 45.2f, WALL); mb_box(b, x0 + 50, 2.3f, z0 + 45, x0 + 52, ih, z0 + 45.2f, WALL);
+  IWALL(36, 45.2f, 36.2f, 55.7f);
+  mb_panel(b, 0, z0 + 34.31f, x0 + 16.3f, x0 + 59.7f, 1.0f, 1.12f, TRIM);         /* blue stripe round the walls */
+  mb_panel(b, 1, z0 + 55.69f, x0 + 16.3f, x0 + 59.7f, 1.0f, 1.12f, TRIM);
+  /* booking desk and its terminal (the screen is drawn by the MDT code) */
+  mb_box(b, x0 + 20, 0, z0 + 39, x0 + 26, 1.1f, z0 + 40.2f, 0x6B5B4A);
+  add_box(s, x0 + 20, z0 + 39, x0 + 26, z0 + 40.2f, 1.1f);
+  mb_box(b, DESK_X - 0.04f, 1.1f, DESK_Z - 0.25f, DESK_X + 0.04f, 1.3f, DESK_Z - 0.15f, 0x1A1A1A);
+  mb_panel(DET, 0, z0 + 34.32f, x0 + 18.5f, x0 + 27.5f, 1.6f, 2.5f, TRIM);
+  mb_text(DET, 0, z0 + 34.34f, x0 + 23, 2.35f, 0.07f, "ARRESTASJON", 0xFFFFFF);
+  /* lobby: front counter and waiting chairs */
+  mb_box(b, x0 + 46, 0, z0 + 38.5f, x0 + 56, 1.1f, z0 + 39.3f, 0x8A7A68);
+  add_box(s, x0 + 46, z0 + 38.5f, x0 + 56, z0 + 39.3f, 1.1f);
+  mb_text(DET, 0, z0 + 34.32f, x0 + 51, 2.6f, 0.09f, "POLITI", TRIM);
+  for (f = 0; f < 4; f++) mb_box(b, x0 + 38 + f * 1.0f, 0, z0 + 43.6f, x0 + 38.7f + f * 1.0f, 0.45f, z0 + 44.4f, 0x2F5D8A);
+  /* cells: bars along z = 50, two dividers, a bunk in each */
+  for (f = 0; f < 66; f++) { float bx2 = x0 + 16.6f + f * 0.29f; mb_box(DET, bx2, 0, z0 + 50, bx2 + 0.05f, ih, z0 + 50.05f, 0x55585C); }
+  mb_box(b, x0 + 16.3f, 2.9f, z0 + 49.95f, x0 + 36, ih, z0 + 50.1f, 0x55585C);
+  add_box(s, x0 + 16.3f, z0 + 49.95f, x0 + 36, z0 + 50.1f, 10);
+  for (f = 0; f < 2; f++) { float dxw = x0 + 22.8f + f * 6.5f; mb_box(b, dxw, 0, z0 + 50.1f, dxw + 0.2f, ih, z0 + 55.7f, WALL); }
+  for (f = 0; f < 3; f++) mb_box(b, x0 + 17 + f * 6.5f, 0, z0 + 54.5f, x0 + 21 + f * 6.5f, 0.5f, z0 + 55.6f, 0x8C8C88);
+  /* locker room: lockers along the back wall and a bench */
+  for (f = 0; f < 18; f++) {
+    float lx = x0 + 40 + f * 1.05f;
+    mb_box(b, lx, 0, z0 + 54.7f, lx + 1.0f, 2.0f, z0 + 55.7f, f & 1 ? 0x6F7F8E : 0x60707E);
+    mb_panel(DET, 0, z0 + 54.69f - 0.0f, lx + 0.15f, lx + 0.85f, 1.6f, 1.7f, 0x2A2C30);
+  }
+  add_box(s, x0 + 40, z0 + 54.7f, x0 + 59, z0 + 55.7f, 2.0f);
+  mb_box(b, x0 + 44, 0, z0 + 50, x0 + 54, 0.45f, z0 + 50.5f, 0x8A6A44);
+  add_box(s, x0 + 44, z0 + 50, x0 + 54, z0 + 50.5f, 0.45f);
+  /* ceiling lights (they glow at night) */
+  for (f = 0; f < 8; f++) {
+    float lx = x0 + 20 + (f % 4) * 11, lz = z0 + 38 + (f / 4) * 11;
+    mb_quad(NIGHT, v3(lx - 1, ih - 0.02f, lz - 0.3f), v3(lx + 1, ih - 0.02f, lz - 0.3f), v3(lx + 1, ih - 0.02f, lz + 0.3f), v3(lx - 1, ih - 0.02f, lz + 0.3f), 0xFFF6E0);
+    mb_quad(b, v3(lx - 1, ih - 0.01f, lz - 0.3f), v3(lx + 1, ih - 0.01f, lz - 0.3f), v3(lx + 1, ih - 0.01f, lz + 0.3f), v3(lx - 1, ih - 0.01f, lz + 0.3f), 0xF4F0E6);
+  }
+#undef IWALL
   /* flag pole with the Norwegian flag */
   float fx = x0 + 58, fz = z0 + 31;
   mb_box(b, fx - 0.06f, 0, fz - 0.06f, fx + 0.06f, 9, fz + 0.06f, 0xDADADA);

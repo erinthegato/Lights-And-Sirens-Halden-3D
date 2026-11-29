@@ -50,6 +50,11 @@ int world_collide(float *x, float *z, float r, float feet);
 void world_shutdown(void);
 #define STATION_X (0 * CHUNK + 30.0f)  /* booking bay at the police station */
 #define STATION_Z (0 * CHUNK + 20.0f)
+#define DESK_X 23.0f               /* booking desk inside the station (the terminal faces +z) */
+#define DESK_Z 39.4f
+#define LOCKER_X 49.0f
+#define LOCKER_Z 53.5f
+static inline int in_station(float x, float z) { return x > 16 && x < 60 && z > 34 && z < 56; }
 
 /* ---------------- meshes ---------------- */
 typedef struct { float x, y, z; uint8_t r, g, b, a; } Vtx;
@@ -301,6 +306,9 @@ void ui_draw_overlay(void);            /* crosshair dot, pause help, loading */
 void ui_touch_end_frame(const Input *in);
 void ui_car_touch(const Input *in);
 M4 laptop_local(void);
+M4 terminal_world(void);          /* the MDT in use: car laptop, or the booking desk terminal */
+int near_desk(void);
+void notebook_open_report(void);
 void callout_update(float dt);
 int exhibit_target(void);
 void exhibit_collect(int i);

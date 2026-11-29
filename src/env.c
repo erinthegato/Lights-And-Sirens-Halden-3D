@@ -166,7 +166,7 @@ void env_draw_lights(M4 view) {
 static float h01(int i, int k) { uint32_t h = (uint32_t)i * 2654435761u + (uint32_t)k * 40503u; h ^= h >> 15; h *= 2246822519u; h ^= h >> 13; return (h & 0xFFFF) / 65536.0f; }
 
 void env_draw_precip(M4 view) {
-  if (precip < 0.03f) return;
+  if (precip < 0.03f || in_station(G.eye.x, G.eye.z)) return;   /* dry indoors */
   int snow = weather == W_SNOW, n = (int)((snow ? 600 : 750) * precip), i;
   float a = env_ambient(), t = G.time;
   V3 cr = v3(view.m[0], view.m[4], view.m[8]), cu = v3(view.m[1], view.m[5], view.m[9]);

@@ -35,7 +35,7 @@ void game_init(const char *data_dir) {
   world_init();
   actors_init();
   G.pc.p = v3(45.75f, 0, 22.0f); G.pc.yaw = 0; G.pc.veh = -1;
-  G.pl.p = v3(42.0f, 0, 26.5f); G.pl.yaw = -0.35f; G.pl.stamina = 1;
+  G.pl.p = v3(LOCKER_X, 0, LOCKER_Z - 2.2f); G.pl.yaw = 0.6f; G.pl.stamina = 1;   /* shift starts in the locker room */
   G.pl.escort = G.pl.custody = -1;
   G.check_person = G.card_person = -1;
   records_load(data_dir);          /* records, cases and the saved shift (clock, weather, positions) */
@@ -80,9 +80,11 @@ void game_frame(const Input *in, float dt) {
   G.last_gesture = gesture_update(&G.gest, in->back_n, in->back_x, in->back_y, dt);
   if (G.mdt_open) {
     mdt_input(in);
-    G.pc.speed = approach(G.pc.speed, 0, 8 * dt);
-    G.pc.p.x += fwdx(G.pc.yaw) * G.pc.speed * dt; G.pc.p.z += fwdz(G.pc.yaw) * G.pc.speed * dt;
-    G.pl.p = G.pc.p;
+    if (G.pl.in_car) {
+      G.pc.speed = approach(G.pc.speed, 0, 8 * dt);
+      G.pc.p.x += fwdx(G.pc.yaw) * G.pc.speed * dt; G.pc.p.z += fwdz(G.pc.yaw) * G.pc.speed * dt;
+      G.pl.p = G.pc.p;
+    }
   } else if (G.rmenu_open) {
     radio_menu_input(in);
   } else if (G.nb.open) {
@@ -149,15 +151,6 @@ void game_render(void) {
     M4 car = m4_mul(m4_trans(G.pc.p.x, 0, G.pc.p.z), m4_roty(G.pc.yaw));
     eye = m4_point(car, v3(-0.37f, 1.15f, 0.05f), NULL);
     yaw = G.pc.yaw + pl->yaw; pitch = pl->pitch;
-    if (pl->lean > 0) {   /* lean in towards the MDT laptop */
-      M4 lid = m4_mul(car, laptop_local());
-      V3 c = m4_point(lid, v3(0, 0, 0), NULL), n = vsub(m4_point(lid, v3(0, 0, 1), NULL), c);
-      V3 le = vadd(c, vmul(n, 0.27f));
-      float ly = yaw_to(-n.x, -n.z), lp = asinf(clampf(-n.y, -1, 1));
-      float k = smooth(pl->lean);
-      eye = vadd(vmul(eye, 1 - k), vmul(le, k));
-      yaw = yaw + wrapa(ly - yaw) * k; pitch = pitch + (lp - pitch) * k;
-    }
     nearz = 0.02f;
   } else {
     float h = pl->crouch ? 1.05f : 1.68f;
@@ -165,6 +158,16 @@ void game_render(void) {
     eye = v3(pl->p.x, h, pl->p.z);
     yaw = pl->yaw; pitch = pl->pitch;
     if ((G.held & BTN_L) && !G.nb.open) vfov = 40 * PI / 180;
+  }
+  if (pl->lean > 0) {   /* lean in towards the MDT: the car laptop or the booking desk */
+    M4 lid = terminal_world();
+    V3 c = m4_point(lid, v3(0, 0, 0), NULL), n = vsub(m4_point(lid, v3(0, 0, 1), NULL), c);
+    V3 le = vadd(c, vmul(n, 0.27f));
+    float ly = yaw_to(-n.x, -n.z), lp = asinf(clampf(-n.y, -1, 1));
+    float k = smooth(pl->lean);
+    eye = vadd(vmul(eye, 1 - k), vmul(le, k));
+    yaw = yaw + wrapa(ly - yaw) * k; pitch = pitch + (lp - pitch) * k;
+    nearz = 0.02f;
   }
   if (G.cam_shake > 0) { yaw += (rand() % 100 - 50) * 0.0004f * G.cam_shake; pitch += (rand() % 100 - 50) * 0.0004f * G.cam_shake; }
   float aspect = (float)SCREEN_W / SCREEN_H;
@@ -194,7 +197,8 @@ void game_render(void) {
   actors_draw(G.view);
   draw_patrol_car(G.view);
   ui_pass = 0;
-  if (pl->in_car) ui_draw_world_screens(G.view);
+  int screens = pl->in_car || dist2d(pl->p.x, pl->p.z, DESK_X, DESK_Z) < 30;
+  if (screens) ui_draw_world_screens(G.view);
   glDepthRange(0.0, 0.01);
   ui_draw_viewmodel();
   glDepthRange(0.01, 1.0);
@@ -203,7 +207,7 @@ void game_render(void) {
   env_draw_lights(G.view);           /* then add lamps, headlights and blue lights */
   env_draw_precip(G.view);
   ui_pass = 1;                       /* screens are lit from inside: drawn after the darkening */
-  if (pl->in_car) ui_draw_world_screens(G.view);
+  if (screens) ui_draw_world_screens(G.view);
   glDepthRange(0.0, 0.01);
   glMatrixMode(GL_PROJECTION); glLoadMatrixf(G.proj.m);
   ui_draw_viewmodel();

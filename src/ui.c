@@ -432,7 +432,7 @@ static const char *radio_opt_text(int o) {
 }
 
 int booking_available(void) {
-  return G.pl.custody >= 0 && (G.custody_remote || dist2d(G.pc.p.x, G.pc.p.z, STATION_X, STATION_Z) < 6);
+  return G.pl.custody >= 0 && (G.custody_remote || near_desk() || (G.pl.in_car && dist2d(G.pc.p.x, G.pc.p.z, STATION_X, STATION_Z) < 6));
 }
 
 void radio_menu_open(void) {
@@ -700,17 +700,23 @@ static void ui_flush(M4 mv) { if (ui_pass == 1) cv_flush(G.proj, mv); else cv_be
 /* ===================== in-world screens (patrol car) ===================== */
 static M4 car_m(void) { return m4_mul(m4_trans(G.pc.p.x, 0, G.pc.p.z), m4_roty(G.pc.yaw)); }
 M4 laptop_local(void) { return m4_mul(m4_trans(0.25f, 1.13f, -0.52f), m4_mul(m4_roty(-0.68f), m4_rotx(-0.22f))); }
+M4 terminal_world(void) {
+  if (G.pl.in_car) return m4_mul(car_m(), laptop_local());
+  return m4_mul(m4_trans(DESK_X, 1.42f, DESK_Z), m4_rotx(-0.12f));   /* booking desk monitor */
+}
+int near_desk(void) { return !G.pl.in_car && dist2d(G.pl.p.x, G.pl.p.z, DESK_X, DESK_Z + 1.7f) < 1.6f; }
 
 void ui_draw_world_screens(M4 view) {
   char t[32];
   M4 car = m4_mul(view, car_m());
-  /* the laptop lid */
-  M4 lid = m4_mul(car, laptop_local());
+  /* the MDT: laptop lid in the car, or the booking desk monitor in the station */
+  M4 lid = m4_mul(view, terminal_world());
   if (ui_pass == 0) { glMatrixMode(GL_MODELVIEW); glLoadMatrixf(lid.m); model_draw(&M_LAPTOP); }
   cv_begin(); mdt_draw();
   M4 lp = panel_matrix(m4_mul(lid, m4_trans(0, 0, 0.003f)), 0.42f, 0.238f, 480, 272);
   ui_flush(lp);
   touch_map_set(&tm_mdt, G.proj, lp, 480, 272);
+  if (!G.pl.in_car) return;
 
   /* speedometer in the instrument cluster */
   cv_begin();
@@ -756,7 +762,7 @@ void ui_draw_viewmodel(void) {
   float bob = sinf(pl->bob) * 0.012f * clampf(pl->speed_now / 3, 0, 1.5f), bobx = cosf(pl->bob * 0.5f) * 0.01f * clampf(pl->speed_now / 3, 0, 1.5f);
 
   /* radar gun: lowered in the right hand, brought up to the eye with R */
-  if (!pl->in_car && pl->equip == EQ_RADAR) {
+  if (!pl->in_car && pl->equip == EQ_RADAR && pl->lean < 0.2f) {
     float r = pl->raise;
     M4 m = m4_trans(0.17f * (1 - r) + bobx, -0.21f + 0.17f * r + bob, -0.36f + 0.1f * r);
     m = m4_mul(m, m4_rotx(-0.5f * (1 - r)));
@@ -773,7 +779,7 @@ void ui_draw_viewmodel(void) {
   }
 
   /* phone: map of the area, the street you are on and the active call */
-  if (!pl->in_car && pl->equip == EQ_PHONE && pl->raise > 0.05f) {
+  if (!pl->in_car && pl->equip == EQ_PHONE && pl->raise > 0.05f && pl->lean < 0.2f) {
     float r = pl->raise;
     M4 m = m4_mul(m4_trans(0.05f + bobx, -0.28f + 0.255f * r + bob, -0.24f), m4_mul(m4_rotx(-0.1f), m4_roty(-0.1f)));
     draw_held(&M_PHONE, m);
@@ -886,7 +892,7 @@ void ui_draw_overlay(void) {
       "ON FOOT", "Left stick move, right stick look", "Rear pad tap: sprint on/off", "Rear swipe left/right: radar gun, phone",
       "Rear swipe down: crouch   up: radio menu", "Two-finger rear tap: phone map", "X talk, act   Triangle get in car", "R use radar gun   L aim",
       "", "IN THE CAR", "R / L drive, brake   Circle lights", "Rear tap: siren   swipe up: lights", "Rear swipe left/right: siren tone",
-      "SELECT or tap laptop: MDT   D-pad down: radio", "X at station bay: book suspect", "Triangle: get out", "", "START: back to patrol", NULL};
+      "SELECT or tap laptop: MDT   D-pad down: radio", "X at station bay or desk: book suspect", "Triangle: get out", "", "START: back to patrol", NULL};
     int i;
     cv_rect(0, 0, SCREEN_W, SCREEN_H, 0x000000B0);
     cv_text(40, 24, 3, 0xFFFFFFFF, "PAUSED");
@@ -894,8 +900,8 @@ void ui_draw_overlay(void) {
     char t[64];
     snprintf(t, sizeof t, "Standing %d   Arrests %d   Convictions %d", G.reputation, G.arrests, G.convictions);
     cv_text(40, 510, 2, 0x7F93A6FF, t);
-  } else if (!G.pl.in_car && !G.nb.open && !(G.pl.equip == EQ_PHONE && G.pl.raise > 0.5f)) {
-    int can = exhibit_target() >= 0 || player_target_ped(2.6f) >= 0 || player_target_car(2.4f, 1) >= 0 || dist2d(G.pl.p.x, G.pl.p.z, G.pc.p.x, G.pc.p.z) < 2.8f;
+  } else if (!G.pl.in_car && !G.nb.open && !G.mdt_open && !(G.pl.equip == EQ_PHONE && G.pl.raise > 0.5f)) {
+    int can = near_desk() || dist2d(G.pl.p.x, G.pl.p.z, LOCKER_X, LOCKER_Z) < 2.2f || exhibit_target() >= 0 || player_target_ped(2.6f) >= 0 || player_target_car(2.4f, 1) >= 0 || dist2d(G.pl.p.x, G.pl.p.z, G.pc.p.x, G.pc.p.z) < 2.8f;
     if (can) { cv_rect(476, 268, 8, 2, 0xFFFFFFC0); cv_rect(476, 274, 8, 2, 0xFFFFFFC0); cv_rect(476, 268, 2, 8, 0xFFFFFFC0); cv_rect(482, 268, 2, 8, 0xFFFFFFC0); }
     else cv_rect(479, 271, 3, 3, 0xFFFFFF90);
   }
